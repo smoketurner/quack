@@ -449,10 +449,6 @@ impl LimitedHttp {
 
     /// `request` with the provider's `headers`, authorized the way this
     /// client authorizes.
-    #[expect(
-        clippy::result_large_err,
-        reason = "rig's HTTP error, which HttpClientExt returns; it keeps the failed response's headers"
-    )]
     async fn prepare(
         authorize: Option<Authorize>,
         headers: &http::HeaderMap,

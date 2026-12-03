@@ -2036,7 +2036,7 @@ pub async fn serve_stdio(
 ) -> anyhow::Result<()> {
     let server = relay::PerCallServer::new(engine, workspace, policy);
     let socket = server.socket();
-    let running = rmcp::serve_server(server, rmcp::transport::stdio())
+    let running = Box::pin(rmcp::serve_server(server, rmcp::transport::stdio()))
         .await
         .map_err(|e| anyhow::anyhow!("MCP initialization failed: {e}"))?;
     let served = running

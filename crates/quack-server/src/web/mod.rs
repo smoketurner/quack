@@ -1977,13 +1977,13 @@ async fn tables(
     Path(id): Path<WorkspaceId>,
     flash: Flashed,
 ) -> WebResult<Response> {
-    TablesPage::render(
+    Box::pin(TablesPage::render(
         &app,
         identity,
         &id,
         flash.table(),
         (flash.error(), flash.notice()),
-    )
+    ))
     .await
 }
 
@@ -2000,7 +2000,14 @@ async fn table(
     Path(id): Path<WorkspaceId>,
     Form(choice): Form<TableChoice>,
 ) -> WebResult<Response> {
-    TablesPage::render(&app, identity, &id, Some(choice.name), (None, None)).await
+    Box::pin(TablesPage::render(
+        &app,
+        identity,
+        &id,
+        Some(choice.name),
+        (None, None),
+    ))
+    .await
 }
 
 /// The Tables page's note form.
@@ -3194,7 +3201,14 @@ async fn graph_page(
     Path(id): Path<WorkspaceId>,
     flash: Flashed,
 ) -> WebResult<Response> {
-    render_graph(&app, identity, &id, &GraphSearch::default(), &flash).await
+    Box::pin(render_graph(
+        &app,
+        identity,
+        &id,
+        &GraphSearch::default(),
+        &flash,
+    ))
+    .await
 }
 
 async fn graph_search(
@@ -3204,7 +3218,7 @@ async fn graph_search(
     flash: Flashed,
     Form(q): Form<GraphSearch>,
 ) -> WebResult<Response> {
-    render_graph(&app, identity, &id, &q, &flash).await
+    Box::pin(render_graph(&app, identity, &id, &q, &flash)).await
 }
 
 /// The graph page, with `q`'s search or path result when it asks for one.

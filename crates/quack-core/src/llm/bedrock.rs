@@ -551,10 +551,6 @@ impl Signer {
 
     /// `request`, signed: any `Authorization` it carried (rig's clients
     /// always set a bearer) is replaced by the `SigV4` one.
-    #[expect(
-        clippy::result_large_err,
-        reason = "rig's HTTP error, which HttpClientExt returns; it keeps the failed response's headers"
-    )]
     pub(crate) async fn sign(
         &self,
         mut request: http::Request<Bytes>,

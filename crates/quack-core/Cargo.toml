@@ -63,7 +63,7 @@ subtp         = { workspace = true }
 tar           = { workspace = true }
 tempfile      = { workspace = true } # stages a CSV part in the workspace directory before it is archived
 thiserror     = { workspace = true, features = ["std"] }
-tiktoken      = { workspace = true, features = ["vocabs-all"] }
+tiktoken      = { workspace = true, features = ["vocab-openai"] } # OpenAI encodings only: the other vocabularies keep their publishers' licenses
 tokio         = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 tokio-util    = { workspace = true, features = ["rt"] }
 toml          = { workspace = true, features = ["std", "parse", "serde", "display"] }
