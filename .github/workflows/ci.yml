@@ -291,6 +291,6 @@ jobs:
           persist-credentials: false
       # `check` runs advisories + bans + licenses + sources, so the
       # OpenSSL/ring bans in deny.toml are enforced too (see docs/crypto.md).
-      - uses: EmbarkStudios/cargo-deny-action@v2.1.3
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
         with:
           command: check
