@@ -114,7 +114,7 @@ jobs:
         # which needs a cargo-deny install this runner does not have. The
         # pinned cargo-deny action below is how this workflow checks deny.
         run: make crypto-gates
-      - uses: EmbarkStudios/cargo-deny-action@v2.1.3
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
         with:
           command: check
       # The release notes: the commits since the previous tag grouped by type
