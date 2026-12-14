@@ -27,7 +27,7 @@ use rig::DynModel;
 use rig::completion::{CheckError, CompletionRequest, Message};
 use rig::driver::Transport;
 use rig::operation::Completion;
-use rig::providers::openai::extension::OpenAiOptions;
+use rig::providers::openai::extension::STORE;
 
 use crate::analysis::text_to_sql::Window;
 use crate::config::{BedrockApi, Effort, ProviderConfig, ProviderType};
@@ -290,7 +290,7 @@ impl ChatModel {
             // content is stored outside the workspace file (design doc
             // section 5). quack replays history itself and never uses
             // `previous_response_id`.
-            agent = agent.provider_option(OpenAiOptions::default().store(false));
+            agent = agent.opt(STORE, false);
         }
         agent
     }

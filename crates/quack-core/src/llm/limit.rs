@@ -28,11 +28,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use futures::Stream;
+use futures::stream::BoxStream;
 use rig::ProviderError;
-use rig::http_client::{
-    self, BoxedStream, HttpClientExt, LazyBody, MultipartForm, Request, ReqwestClient, Response,
-    StreamingResponse,
-};
+use rig::http_client::{self, HttpClientExt, Request, RequestBody, ReqwestClient, Response};
 use tokio::sync::oneshot;
 
 use super::bedrock::Signer;
@@ -243,8 +241,8 @@ impl Attempts {
     }
 
     /// Whether a failure is worth another attempt, and the wait: a failing
-    /// status (rig's client turns one into an error, headers and body kept)
-    /// as for a response, a dropped transport by the backoff.
+    /// status a transport reports as an error (headers and body kept) as
+    /// for a response, a dropped transport by the backoff.
     fn wait_for_error(&self, attempt: u32, error: &http_client::Error) -> Option<Duration> {
         if let http_client::Error::InvalidStatusCodeWithDetails {
             status,
@@ -452,11 +450,21 @@ impl LimitedHttp {
     async fn prepare(
         authorize: Option<Authorize>,
         headers: &http::HeaderMap,
-        mut request: Request<Bytes>,
-    ) -> http_client::Result<Request<Bytes>> {
+        mut request: Request<RequestBody>,
+    ) -> Result<Request<RequestBody>, http_client::Error> {
         Self::add_headers(headers, request.headers_mut());
         match authorize {
-            Some(Authorize::Sign(signer)) => signer.sign(request).await,
+            Some(Authorize::Sign(signer)) => {
+                let (parts, body) = request.into_parts();
+                // SigV4 signs the body, and a multipart body is not built yet.
+                let RequestBody::Bytes(bytes) = body else {
+                    return Err(http_client::Error::permanent(
+                        "multipart requests cannot be SigV4-signed",
+                    ));
+                };
+                let signed = signer.sign(Request::from_parts(parts, bytes)).await?;
+                Ok(signed.map(RequestBody::Bytes))
+            }
             Some(Authorize::Bearer(value)) => {
                 Authorize::replace_key(&value, request.headers_mut());
                 Ok(request)
@@ -466,21 +474,13 @@ impl LimitedHttp {
     }
 }
 
-/// Hold `permit` until the lazily read body has been read (or dropped).
-fn body_holding(response: Response<LazyBody>, permit: Option<GatePermit>) -> Response<LazyBody> {
-    response.map(|body| -> LazyBody {
-        Box::pin(async move {
-            let read = body.await;
-            drop(permit);
-            read
-        })
-    })
-}
+/// A response body as rig's transports hand it over: its chunks, in order.
+type Body = BoxStream<'static, Result<Bytes, http_client::Error>>;
 
 /// A byte stream that releases its permit when it ends or fails, not only
 /// when it is dropped, so a finished response never holds the model.
 struct Holding {
-    inner: BoxedStream,
+    inner: Body,
     permit: Option<GatePermit>,
 }
 
@@ -502,13 +502,13 @@ impl Stream for Holding {
 /// anew).
 struct Blueprint {
     parts: http::request::Parts,
-    body: Bytes,
+    body: RequestBody,
 }
 
 impl Blueprint {
     /// A fresh request: `Parts` is not `Clone`, so one is rebuilt from the
     /// method, URI, version, and headers.
-    fn request(&self) -> Request<Bytes> {
+    fn request(&self) -> Request<RequestBody> {
         let mut builder = Request::builder()
             .method(self.parts.method.clone())
             .uri(self.parts.uri.clone())
@@ -523,19 +523,25 @@ impl Blueprint {
 }
 
 impl HttpClientExt for LimitedHttp {
+    /// A request is tried again only until its head arrives: once the
+    /// response status stands, the body is the model's answer and a break
+    /// in it ends the turn rather than restarting it. A multipart request
+    /// is sent once.
     fn send(
         &self,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody>>> + Send + 'static {
+        req: Request<RequestBody>,
+    ) -> impl Future<Output = Result<Response<Body>, http_client::Error>> + Send + 'static {
         let inner = self.inner.clone();
-        // The gate is chosen by the model the body names.
         let (parts, body) = req.into_parts();
-        let model = GateKey::model_of(&body);
+        // The gate is chosen by the model the body names.
+        let (model, attempts) = match &body {
+            RequestBody::Bytes(bytes) => (GateKey::model_of(bytes), self.attempts.clone()),
+            RequestBody::Multipart(_) => (None, None),
+        };
         let permit = self.gates.permit(model.clone());
         let gates = self.gates.clone();
         let authorize = self.authorize.clone();
         let headers = self.headers.clone();
-        let attempts = self.attempts.clone();
         let provider = self.provider_name();
         // Boxed: the attempt loop holds the inner transport's send, whose
         // future is large enough to bloat every caller's.
@@ -560,131 +566,30 @@ impl HttpClientExt for LimitedHttp {
                         );
                         let again = attempts.as_ref().and_then(|a| {
                             a.wait_for_status(attempt, status, response.headers(), "")
+                                .map(|wait| (a, wait))
                         });
-                        let Some(wait) = again else {
-                            return Ok(body_holding(response, permit));
-                        };
-                        if let Some(a) = &attempts {
-                            a.note(model.as_deref(), attempt, wait, &format!("HTTP {status}"));
-                        }
-                        // The backoff waits without the permit: an interactive
-                        // request should not queue behind a throttled one.
-                        drop(permit);
-                        tokio::time::sleep(wait).await;
-                        permit = gates
-                            .permit(model.clone())
-                            .await
-                            .map_err(http_client::Error::permanent)?;
-                    }
-                    Err(error) => {
-                        telemetry::provider_request(
-                            &provider,
-                            model.as_deref(),
-                            "error",
-                            started.elapsed(),
-                        );
-                        let again = attempts
-                            .as_ref()
-                            .and_then(|a| a.wait_for_error(attempt, &error));
-                        let Some(wait) = again else {
-                            return Err(error);
-                        };
-                        if let Some(a) = &attempts {
-                            a.note(model.as_deref(), attempt, wait, &error.to_string());
-                        }
-                        // The backoff waits without the permit: an interactive
-                        // request should not queue behind a throttled one.
-                        drop(permit);
-                        tokio::time::sleep(wait).await;
-                        permit = gates
-                            .permit(model.clone())
-                            .await
-                            .map_err(http_client::Error::permanent)?;
-                    }
-                }
-                attempt = attempt.saturating_add(1);
-            }
-        })
-    }
-
-    fn send_multipart(
-        &self,
-        mut req: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody>>> + Send + 'static {
-        let inner = self.inner.clone();
-        let permit = self.gates.permit(None);
-        let authorize = self.authorize.clone();
-        Self::add_headers(&self.headers, req.headers_mut());
-        async move {
-            match authorize {
-                // SigV4 signs the body, and a multipart body is not built yet.
-                Some(Authorize::Sign(_)) => {
-                    return Err(http_client::Error::permanent(
-                        "multipart requests cannot be SigV4-signed",
-                    ));
-                }
-                Some(Authorize::Bearer(value)) => {
-                    Authorize::replace_key(&value, req.headers_mut());
-                }
-                None => {}
-            }
-            let permit = permit.await.map_err(http_client::Error::permanent)?;
-            let response = inner.send_multipart(req).await?;
-            Ok(body_holding(response, permit))
-        }
-    }
-
-    /// A streamed request is tried again only until its head arrives:
-    /// once the response status is good, the stream is the model's answer
-    /// and a break in it ends the turn rather than restarting it.
-    fn send_streaming(
-        &self,
-        req: Request<Bytes>,
-    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
-        let inner = self.inner.clone();
-        let (parts, body) = req.into_parts();
-        let model = GateKey::model_of(&body);
-        let permit = self.gates.permit(model.clone());
-        let gates = self.gates.clone();
-        let authorize = self.authorize.clone();
-        let headers = self.headers.clone();
-        let attempts = self.attempts.clone();
-        let provider = self.provider_name();
-        // Boxed: the attempt loop holds the inner transport's send, whose
-        // future is large enough to bloat every caller's.
-        Box::pin(async move {
-            let waited = Instant::now();
-            let mut permit = permit.await.map_err(http_client::Error::permanent)?;
-            telemetry::provider_permit_wait(&provider, model.as_deref(), waited.elapsed());
-            let blueprint = Blueprint { parts, body };
-            let mut attempt = 0_u32;
-            loop {
-                let request =
-                    Self::prepare(authorize.clone(), &headers, blueprint.request()).await?;
-                let started = Instant::now();
-                match inner.send_streaming(request).await {
-                    Ok(response) => {
-                        let status = response.status();
-                        telemetry::provider_request(
-                            &provider,
-                            model.as_deref(),
-                            status.as_str(),
-                            started.elapsed(),
-                        );
-                        let again = attempts.as_ref().and_then(|a| {
-                            a.wait_for_status(attempt, status, response.headers(), "")
-                        });
-                        let Some(wait) = again else {
-                            return Ok(response.map(|stream| -> BoxedStream {
+                        let Some((a, wait)) = again else {
+                            return Ok(response.map(|stream| -> Body {
                                 Box::pin(Holding {
                                     inner: stream,
                                     permit,
                                 })
                             }));
                         };
-                        if let Some(a) = &attempts {
-                            a.note(model.as_deref(), attempt, wait, &format!("HTTP {status}"));
-                        }
+                        // The refused attempt's body can name the wait.
+                        let (head, body) = response.into_parts();
+                        let read =
+                            http_client::read_bounded(body, http_client::DEFAULT_ERROR_BODY_LIMIT)
+                                .await;
+                        let wait = a
+                            .wait_for_status(
+                                attempt,
+                                status,
+                                &head.headers,
+                                &String::from_utf8_lossy(&read.bytes),
+                            )
+                            .unwrap_or(wait);
+                        a.note(model.as_deref(), attempt, wait, &format!("HTTP {status}"));
                         // The backoff waits without the permit: an interactive
                         // request should not queue behind a throttled one.
                         drop(permit);
