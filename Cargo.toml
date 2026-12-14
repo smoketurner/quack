@@ -92,7 +92,7 @@ ratatui              = { version = "=0.30.2", default-features = false }
 ratatui-textarea     = { version = "=0.9.5", default-features = false }
 rclip-rtf            = { version = "=0.1.0", default-features = false }
 reqwest              = { version = "=0.13.5", default-features = false }
-rig                  = { version = "=0.47.2", default-features = false }
+rig                  = { git = "https://github.com/0xPlaygrounds/rig", rev = "a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47", default-features = false } # 0.48.0-rc.3 as rig PR 3720 releases it; back to a pinned version once it is on crates.io
 rmcp                 = { version = "=3.12.1", default-features = false } # MCP server (stdio and streamable HTTP)
 rust-embed           = { version = "=8.14.0", default-features = false }
 rust-stemmers        = { version = "=1.2.0", default-features = false } # Snowball stemmers for the keyword index
