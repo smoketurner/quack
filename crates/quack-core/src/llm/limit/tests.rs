@@ -63,15 +63,14 @@ async fn slow_server(delay: Duration) -> (String, Arc<std::sync::atomic::AtomicU
 /// workspace and read the answer.
 async fn call(client: LimitedHttp, url: String, body: &'static str) -> Bytes {
     let request = Request::post(url)
-        .body(Bytes::from_static(body.as_bytes()))
+        .body(RequestBody::Bytes(Bytes::from_static(body.as_bytes())))
         .unwrap_or_else(|e| fail(&e.to_string()));
     // The gates read the scope when `send` is called, so call it inside.
     let sent = async { client.send(request).await };
     let response = Egress::scope(Some(Egress::NoWorkspace), sent)
         .await
         .unwrap_or_else(|e| fail(&e.to_string()));
-    response
-        .into_body()
+    http_client::read_all(response.into_body())
         .await
         .unwrap_or_else(|e| fail(&e.to_string()))
 }
@@ -135,7 +134,7 @@ async fn a_request_the_scope_refuses_is_never_sent() {
     let send = |egress: Option<Egress>, kind: ProviderType, body: &'static str| {
         let client = LimitedHttp::for_provider(&name("hosted"), &provider(kind, None, &url));
         let request = Request::post(url.clone())
-            .body(Bytes::from_static(body.as_bytes()))
+            .body(RequestBody::Bytes(Bytes::from_static(body.as_bytes())))
             .unwrap_or_else(|e| fail(&e.to_string()));
         async move {
             let sent = async { client.send(request).await };
@@ -265,7 +264,7 @@ async fn an_oauth_bearer_replaces_the_api_key_header() {
     let request = Request::post("http://127.0.0.1:9/v1/messages")
         .header("x-api-key", "tok-1")
         .header("anthropic-version", "2023-06-01")
-        .body(Bytes::from_static(b"{}"))
+        .body(RequestBody::Bytes(Bytes::from_static(b"{}")))
         .unwrap_or_else(|e| fail(&e.to_string()));
     let sent = LimitedHttp::prepare(client.authorize, &client.headers, request)
         .await
@@ -279,7 +278,7 @@ async fn an_oauth_bearer_replaces_the_api_key_header() {
     );
     assert!(headers.get("x-api-key").is_none());
     assert!(headers.get("anthropic-version").is_some());
-    assert_eq!(sent.body().as_ref(), b"{}");
+    assert!(matches!(sent.body(), RequestBody::Bytes(body) if body.as_ref() == b"{}"));
 }
 
 /// One HTTP server on loopback answering each request with the next
@@ -338,7 +337,7 @@ fn retrying(url: &str, retries: u32) -> LimitedHttp {
 /// The status of `client`'s answer to a POST naming a model.
 async fn status_of(client: LimitedHttp, url: String) -> Result<u16, String> {
     let request = Request::post(url)
-        .body(Bytes::from_static(br#"{"model":"m"}"#))
+        .body(RequestBody::Bytes(Bytes::from_static(br#"{"model":"m"}"#)))
         .unwrap_or_else(|e| fail(&e.to_string()));
     let sent = async { client.send(request).await };
     Egress::scope(Some(Egress::NoWorkspace), sent)
@@ -358,22 +357,16 @@ async fn throttled_and_failing_requests_are_retried_within_the_policy() {
     assert_eq!(status_of(retrying(&url, 3), url.clone()).await, Ok(200));
     assert_eq!(served.load(Ordering::SeqCst), 3);
 
-    // rig's client turns a failing status into an error; the last
-    // attempt's error is what the caller gets.
+    // A failing status is a response, which the caller rejects; the last
+    // attempt's response is what the caller gets.
     let (url, served) = status_server(vec![500, 500, 500, 500]).await;
     let failed = status_of(retrying(&url, 2), url.clone()).await;
-    assert!(
-        failed.as_ref().is_err_and(|e| e.contains("500")),
-        "{failed:?}"
-    );
+    assert_eq!(failed, Ok(500));
     assert_eq!(served.load(Ordering::SeqCst), 3, "one try and two retries");
 
     let (url, served) = status_server(vec![400, 200]).await;
     let refused = status_of(retrying(&url, 3), url.clone()).await;
-    assert!(
-        refused.as_ref().is_err_and(|e| e.contains("400")),
-        "{refused:?}"
-    );
+    assert_eq!(refused, Ok(400));
     assert_eq!(
         served.load(Ordering::SeqCst),
         1,
@@ -382,26 +375,56 @@ async fn throttled_and_failing_requests_are_retried_within_the_policy() {
 
     let (url, served) = status_server(vec![429, 200]).await;
     let once = status_of(retrying(&url, 0), url.clone()).await;
-    assert!(once.as_ref().is_err_and(|e| e.contains("429")), "{once:?}");
+    assert_eq!(once, Ok(429));
     assert_eq!(
         served.load(Ordering::SeqCst),
         1,
         "no retries means one attempt"
     );
+}
 
-    // A streamed request is retried the same way until its head arrives.
-    let (url, served) = status_server(vec![503, 200]).await;
-    let client = retrying(&url, 1);
-    let request = Request::post(url)
-        .body(Bytes::from_static(br#"{"model":"m"}"#))
-        .unwrap_or_else(|e| fail(&e.to_string()));
-    let streamed = Egress::scope(Some(Egress::NoWorkspace), async {
-        client.send_streaming(request).await
-    })
-    .await
-    .unwrap_or_else(|e| fail(&e.to_string()));
-    assert_eq!(streamed.status().as_u16(), 200);
-    assert_eq!(served.load(Ordering::SeqCst), 2);
+/// rig's failure class decides among the statuses a retry could change: a
+/// throttle and a server error are sent again, a spent quota is not.
+#[test]
+fn a_failure_that_would_repeat_is_not_retried() {
+    let attempts = Attempts::new(
+        &name("class-test"),
+        RetryPolicy {
+            max_retries: 3,
+            backoff: Duration::from_millis(5),
+        },
+    );
+    let headers = http::HeaderMap::new();
+    let wait = |status: u16, body: &str| {
+        let status = http::StatusCode::from_u16(status).unwrap_or_else(|e| fail(&e.to_string()));
+        attempts.wait_for_status(0, status, &headers, body)
+    };
+    assert!(wait(429, r#"{"error":{"message":"slow down"}}"#).is_some());
+    assert!(wait(503, "").is_some());
+    let spent = r#"{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}"#;
+    assert_eq!(wait(429, spent), None, "a spent quota stays spent");
+    assert_eq!(wait(400, ""), None);
+    assert_eq!(wait(401, ""), None);
+}
+
+/// A failing reply read to classify it and left standing reaches the
+/// caller with its body, and is sent once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_stands_keeps_its_body() {
+    use std::sync::atomic::Ordering;
+
+    let (url, served) = status_server(vec![500]).await;
+    let client = retrying(&url, 0);
+    assert_eq!(call(client, url, r#"{"model":"m"}"#).await.as_ref(), b"ok");
+    assert_eq!(served.load(Ordering::SeqCst), 1);
+
+    let body = reread(BoundedBody {
+        bytes: Bytes::from_static(b"quota"),
+        truncated: false,
+        failure: None,
+    });
+    let read = http_client::read_all(body).await;
+    assert_eq!(read.ok().as_deref(), Some(b"quota".as_slice()));
 }
 
 #[test]

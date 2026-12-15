@@ -5083,9 +5083,8 @@ dependencies = [
 
 [[package]]
 name = "rig"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21e8f95317daf2c1be47f3239bffe42798ad7879d8fd8ff83abedb55768c2d27"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "rig-agent",
  "rig-bedrock",
@@ -5101,9 +5100,8 @@ dependencies = [
 
 [[package]]
 name = "rig-agent"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b1af1684614ecfe430d26b141f9bba58d5e8bd0938e3f6781b29d61b1b694d8"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "async-stream",
  "futures",
@@ -5122,9 +5120,8 @@ dependencies = [
 
 [[package]]
 name = "rig-bedrock"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49c1ec92789b26ace4ad7835a76c350670f023fb141c23bee3915bc33d17d64a"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "async-stream",
  "aws-config",
@@ -5147,12 +5144,12 @@ dependencies = [
 
 [[package]]
 name = "rig-cassette"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9afbebfb063394c2f323703c734dcbc988c0c77e734ec9bca8045f9f0056c938"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "base64 0.23.1",
  "futures",
+ "memchr",
  "rig-agent",
  "rig-core",
  "serde",
@@ -5161,9 +5158,8 @@ dependencies = [
 
 [[package]]
 name = "rig-core"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "434e14d890ae867be160e9fcd1452f888f27c730df43594af13f825c1eda86e9"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "async-stream",
  "base64 0.23.1",
@@ -5195,9 +5191,8 @@ dependencies = [
 
 [[package]]
 name = "rig-derive"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "470c414a9b856a1c9ae0f556fd3910ec16749f1af9041462175e003ab27cd268"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro-crate",
@@ -5208,14 +5203,14 @@ dependencies = [
 
 [[package]]
 name = "rig-http"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d10b99f1b145617c76292507290ac44dd719c41dae0b0fe765157da5c07ec58"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "bytes",
  "futures",
  "futures-timer",
  "http",
+ "memchr",
  "mime",
  "thiserror 2.0.21",
  "tokio",
@@ -5224,9 +5219,8 @@ dependencies = [
 
 [[package]]
 name = "rig-memory"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fc67ce4d91d7fd947fc4bb4f81ea9d0ca5161cc93451c598d256913746a9173"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -5238,9 +5232,8 @@ dependencies = [
 
 [[package]]
 name = "rig-postgres"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "984f5a86c303c1f01b34a26cdf1a28f733e3c99b15d90c890b20386d387211e2"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "pgvector",
  "rig-core",
@@ -5253,9 +5246,8 @@ dependencies = [
 
 [[package]]
 name = "rig-reqwest"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "696257bfd164df114a08bb023be5702a40afbd84d7bf22acfd9901e53855f503"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "bytes",
  "futures",
@@ -5268,9 +5260,8 @@ dependencies = [
 
 [[package]]
 name = "rig-sqlite"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c18ca16e8b7c196cdc949d4167ec4e618da20aad732a604ac12413a941ebb21"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "rig-core",
  "rig-memory",
@@ -5285,9 +5276,8 @@ dependencies = [
 
 [[package]]
 name = "rig-typesafeai"
-version = "0.47.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f896d026a7a9be6e55b16fba268b07c285167ec9deb1e41a4f2db1bc8a06c74"
+version = "0.48.0-rc.3"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
 dependencies = [
  "http",
  "rig-core",
@@ -5765,9 +5755,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash 0.2.0",
  "indexmap",

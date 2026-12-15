@@ -34,11 +34,15 @@ use quack_core::storage::writer::Writer;
 use quack_core::text::{Fenced, Tokens};
 use quack_testkit::DecisionStub;
 use quack_testkit::{Reply, ScriptedOllama};
+use rig::Model;
 use rig::ProviderError;
 use rig::completion::Usage;
 use rig::embeddings::Embedding;
 use rig::message::Message;
-use rig::test_utils::{MockCompletionModel, MockStreamEvent};
+use rig::test_utils::{MockRuntime, MockScript, MockStreamEvent};
+
+/// rig's scripted model.
+type MockCompletionModel = Model<MockScript, MockRuntime>;
 
 /// The turns run keyword-only; no embedding model is ever called.
 #[derive(Clone)]
