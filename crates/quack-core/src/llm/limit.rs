@@ -21,6 +21,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::iter;
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::task::{Context, Poll};
@@ -511,7 +512,7 @@ impl Holding {
 /// again: the bytes read (an error body past 64 KiB is cut there, as rig
 /// cuts one), then the error that ended the read, if one did.
 fn reread(read: BoundedBody) -> Body {
-    let chunks = [Ok(read.bytes)].into_iter().chain(read.failure.map(Err));
+    let chunks = iter::once(Ok(read.bytes)).chain(read.failure.map(Err));
     Box::pin(stream::iter(chunks))
 }
 
