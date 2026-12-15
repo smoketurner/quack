@@ -383,6 +383,50 @@ async fn throttled_and_failing_requests_are_retried_within_the_policy() {
     );
 }
 
+/// rig's failure class decides among the statuses a retry could change: a
+/// throttle and a server error are sent again, a spent quota is not.
+#[test]
+fn a_failure_that_would_repeat_is_not_retried() {
+    let attempts = Attempts::new(
+        &name("class-test"),
+        RetryPolicy {
+            max_retries: 3,
+            backoff: Duration::from_millis(5),
+        },
+    );
+    let headers = http::HeaderMap::new();
+    let wait = |status: u16, body: &str| {
+        let status = http::StatusCode::from_u16(status).unwrap_or_else(|e| fail(&e.to_string()));
+        attempts.wait_for_status(0, status, &headers, body)
+    };
+    assert!(wait(429, r#"{"error":{"message":"slow down"}}"#).is_some());
+    assert!(wait(503, "").is_some());
+    let spent = r#"{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}"#;
+    assert_eq!(wait(429, spent), None, "a spent quota stays spent");
+    assert_eq!(wait(400, ""), None);
+    assert_eq!(wait(401, ""), None);
+}
+
+/// A failing reply read to classify it and left standing reaches the
+/// caller with its body, and is sent once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_stands_keeps_its_body() {
+    use std::sync::atomic::Ordering;
+
+    let (url, served) = status_server(vec![500]).await;
+    let client = retrying(&url, 0);
+    assert_eq!(call(client, url, r#"{"model":"m"}"#).await.as_ref(), b"ok");
+    assert_eq!(served.load(Ordering::SeqCst), 1);
+
+    let body = reread(BoundedBody {
+        bytes: Bytes::from_static(b"quota"),
+        truncated: false,
+        failure: None,
+    });
+    let read = http_client::read_all(body).await;
+    assert_eq!(read.ok().as_deref(), Some(b"quota".as_slice()));
+}
+
 #[test]
 fn the_wait_doubles_with_jitter_and_stops_at_a_minute() {
     let policy = RetryPolicy {

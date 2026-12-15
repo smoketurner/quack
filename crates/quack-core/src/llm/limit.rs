@@ -28,9 +28,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use futures::Stream;
-use futures::stream::BoxStream;
+use futures::stream::{self, BoxStream};
 use rig::ProviderError;
-use rig::http_client::{self, HttpClientExt, Request, RequestBody, ReqwestClient, Response};
+use rig::http_client::{
+    self, BoundedBody, HttpClientExt, Request, RequestBody, ReqwestClient, Response,
+};
 use tokio::sync::oneshot;
 
 use super::bedrock::Signer;
@@ -213,13 +215,25 @@ impl Attempts {
         }
     }
 
-    /// Whether `status` is worth another attempt, and how long to wait
+    /// Whether a response with `status` is a candidate for another
+    /// attempt: attempts remain, and the status is one a later attempt can
+    /// change (408, 425, 429, a server error). Its body then decides
+    /// ([`Self::wait_for_status`]).
+    fn may_retry(&self, attempt: u32, status: http::StatusCode) -> bool {
+        attempt < self.policy.max_retries && rig::error::retryable_status(Some(status.as_u16()))
+    }
+
+    /// Whether a reply is worth another attempt, and how long to wait
     /// first: the wait the provider named (rig's
     /// [`ErrorReport::retry_after`](rig::error::ErrorReport::retry_after):
     /// `retry-after-ms`, `Retry-After` in seconds or as a date, or a hint in
     /// the error `body`) when it is at most a minute, else the policy's
     /// backoff for retry `attempt`. `None` when the response stands (a
-    /// success, a client error) or the attempts are used up.
+    /// success, a client error), the attempts are used up, or rig's
+    /// [`FailureClass`](rig::error::FailureClass) for the reply is not a
+    /// transient one: a 429 whose body says the quota is spent, or a
+    /// failing status over rejected credentials or a refusal, meets the
+    /// same answer however often it is sent.
     fn wait_for_status(
         &self,
         attempt: u32,
@@ -227,14 +241,16 @@ impl Attempts {
         headers: &http::HeaderMap,
         body: &str,
     ) -> Option<Duration> {
-        if attempt >= self.policy.max_retries
-            || !rig::error::retryable_status(Some(status.as_u16()))
-        {
+        if !self.may_retry(attempt, status) {
             return None;
         }
-        let named = ProviderError::from_http_response(status, body)
+        let report = ProviderError::from_http_response(status, body)
             .with_response_headers(Some(headers.clone()))
-            .report()
+            .report();
+        if !report.failure_class().is_transient() {
+            return None;
+        }
+        let named = report
             .retry_after(SystemTime::now())
             .filter(|d| *d <= RetryPolicy::MAX_WAIT);
         Some(named.unwrap_or_else(|| self.policy.next_wait(attempt.saturating_add(1))))
@@ -484,6 +500,21 @@ struct Holding {
     permit: Option<GatePermit>,
 }
 
+impl Holding {
+    /// `inner`, holding `permit` until it ends.
+    fn boxed(inner: Body, permit: Option<GatePermit>) -> Body {
+        Box::pin(Self { inner, permit })
+    }
+}
+
+/// The body of a failing reply that was read to classify it, as a body
+/// again: the bytes read (an error body past 64 KiB is cut there, as rig
+/// cuts one), then the error that ended the read, if one did.
+fn reread(read: BoundedBody) -> Body {
+    let chunks = [Ok(read.bytes)].into_iter().chain(read.failure.map(Err));
+    Box::pin(stream::iter(chunks))
+}
+
 impl Stream for Holding {
     type Item = Result<Bytes, http_client::Error>;
 
@@ -564,31 +595,27 @@ impl HttpClientExt for LimitedHttp {
                             status.as_str(),
                             started.elapsed(),
                         );
-                        let again = attempts.as_ref().and_then(|a| {
-                            a.wait_for_status(attempt, status, response.headers(), "")
-                                .map(|wait| (a, wait))
-                        });
-                        let Some((a, wait)) = again else {
-                            return Ok(response.map(|stream| -> Body {
-                                Box::pin(Holding {
-                                    inner: stream,
-                                    permit,
-                                })
-                            }));
+                        let candidate = attempts.as_ref().filter(|a| a.may_retry(attempt, status));
+                        let Some(a) = candidate else {
+                            return Ok(response.map(|inner| Holding::boxed(inner, permit)));
                         };
-                        // The refused attempt's body can name the wait.
+                        // The failing attempt's body says what kind of
+                        // failure it is, and can name the wait.
                         let (head, body) = response.into_parts();
                         let read =
                             http_client::read_bounded(body, http_client::DEFAULT_ERROR_BODY_LIMIT)
                                 .await;
-                        let wait = a
-                            .wait_for_status(
-                                attempt,
-                                status,
-                                &head.headers,
-                                &String::from_utf8_lossy(&read.bytes),
-                            )
-                            .unwrap_or(wait);
+                        let again = a.wait_for_status(
+                            attempt,
+                            status,
+                            &head.headers,
+                            &String::from_utf8_lossy(&read.bytes),
+                        );
+                        let Some(wait) = again else {
+                            // The reply stands, with the body as it was read.
+                            let body = Holding::boxed(reread(read), permit);
+                            return Ok(Response::from_parts(head, body));
+                        };
                         a.note(model.as_deref(), attempt, wait, &format!("HTTP {status}"));
                         // The backoff waits without the permit: an interactive
                         // request should not queue behind a throttled one.
