@@ -30,7 +30,7 @@ the line, the run says how it differs from the newest earlier run on the same ch
 and vision models (a different model is a different experiment, so it is never compared):
 
 ```
-Against the last run on these models (e22b6d6, 2026-12-18T11:15:19Z; 14 such runs in the history)
+Against the last run on these models (e22b6d6, 2026-12-18T11:15:19Z; one of 14 in the history)
   agent: 21/34 -> 20/34
     now wrong: Which state has the largest population? (right in 9 of the 10 runs before)
     now right: How many fatalities were children? (right in 2 of the 10 runs before)
@@ -181,6 +181,9 @@ models for its CPU runner and runs nightly, never gating a pull request.
 - `expected_ontology.json`: what `quack ontology propose` should propose from `tables/`.
 - `agent_questions.json`: 32 questions for the agent (18 follow-ups and shapes included);
   `scale_questions.json`: 6 over the SPC tornado table, scored by `expect_sql`.
+- `derived_questions.json`: 64 statements over `tables/` and `agent_tables/` with the
+  question worked back from each (see Derived questions); made by `quack-eval generate`,
+  five of them (totals of an age column) marked `skip` by hand.
 - `vision/`: `posted-sign.jpg`, a picture of a short notice; `records-scan.pdf`, a typed cover
   page and a page that is only that picture; `shelter-memo.docx`, a memo with the picture as a
   figure. No file name holds a word the cases are scored on.

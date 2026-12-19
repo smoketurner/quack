@@ -42,7 +42,7 @@ pub(crate) struct RunInfo {
     pub(crate) commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) branch: Option<String>,
-    /// What `quack --version` printed.
+    /// The first line `quack --version` printed.
     pub(crate) quack: String,
 }
 
@@ -58,7 +58,14 @@ impl RunInfo {
         });
         let version = quack.run(&["--version"]).ok().filter(Run::ok).map_or_else(
             || String::from("unknown"),
-            |run| run.stdout.trim().to_owned(),
+            |run| {
+                run.stdout
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            },
         );
         Self {
             at: Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
@@ -70,17 +77,20 @@ impl RunInfo {
 
     /// `e22b6d6, 2026-12-18T11:15:19Z`.
     fn label(&self) -> String {
-        let commit = self.commit.as_deref().map_or("no commit", short);
+        let commit = self
+            .commit
+            .as_deref()
+            .map_or_else(|| String::from("no commit"), short);
         format!("{commit}, {}", self.at)
     }
 }
 
 /// The first seven characters of a commit id, keeping a `-dirty` mark.
-fn short(commit: &str) -> &str {
-    if commit.ends_with("-dirty") || commit.len() <= 7 {
-        return commit;
-    }
-    commit.get(..7).unwrap_or(commit)
+fn short(commit: &str) -> String {
+    let (id, dirty) = commit
+        .strip_suffix("-dirty")
+        .map_or((commit, ""), |id| (id, "-dirty"));
+    format!("{}{dirty}", id.get(..7).unwrap_or(id))
 }
 
 /// `part / whole`, 0 when there is nothing to take a share of.
@@ -296,9 +306,12 @@ impl History {
         };
         writeln!(
             out,
-            "\nAgainst the last run on these models ({}; {} such runs in the history)",
+            "\nAgainst the last run on these models ({}; {} in the history)",
             last.run.label(),
-            earlier.len()
+            match earlier.len() {
+                1 => String::from("the only one"),
+                n => format!("one of {n}"),
+            }
         )?;
         let recent: Vec<&Record> = earlier.iter().rev().take(LOOK_BACK).copied().collect();
         let mut quiet = true;
@@ -400,7 +413,11 @@ impl History {
                 out,
                 "{:<20} {:<14}",
                 record.run.at,
-                record.run.commit.as_deref().map_or("-", short)
+                record
+                    .run
+                    .commit
+                    .as_deref()
+                    .map_or_else(|| String::from("-"), short)
             )?;
             for section in &sections {
                 let cell = record
@@ -533,7 +550,7 @@ mod tests {
         now.scores
             .insert(String::from("retrieval.hybrid.mrr"), 0.75);
         let text = compared(&history, &now);
-        assert!(text.contains("0123456, t2; 2 such runs"), "{text}");
+        assert!(text.contains("0123456, t2; one of 2 in"), "{text}");
         assert!(text.contains("agent: 2/3 -> 2/3"), "{text}");
         assert!(
             text.contains("now wrong: a (right in 2 of the 2 runs before)"),
@@ -586,6 +603,6 @@ mod tests {
     #[test]
     fn a_dirty_commit_keeps_its_mark() {
         assert_eq!(short("0123456789abcdef"), "0123456");
-        assert_eq!(short("0123456789abcdef-dirty"), "0123456789abcdef-dirty");
+        assert_eq!(short("0123456789abcdef-dirty"), "0123456-dirty");
     }
 }

@@ -38,6 +38,14 @@ struct ChatMessage {
     content: String,
 }
 
+/// What the model made of one description.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    Question(String),
+    /// Why its reply is not a question, and the reply.
+    Unusable(String),
+}
+
 /// The writer model on the run's Ollama server.
 pub(crate) struct Writer {
     url: String,
@@ -65,7 +73,10 @@ impl Writer {
     }
 
     /// The question a person would ask to learn what `describes` says.
-    pub(crate) fn question(&self, describes: &str) -> Result<String> {
+    /// An error is the server's (not reached, no such model), which the
+    /// next statement would meet too; what the model wrote that is not a
+    /// question is `Written::Unusable`, this statement's alone.
+    pub(crate) fn question(&self, describes: &str) -> Result<Written> {
         let body = json!({
             "model": self.model,
             "stream": false,
@@ -109,8 +120,13 @@ impl Writer {
         }
         let reply: ChatReply = serde_json::from_slice(&output.stdout)
             .with_context(|| format!("{} did not answer with a chat message", self.url))?;
-        cleaned(&reply.message.content)
-            .with_context(|| format!("the model wrote: {}", reply.message.content.trim()))
+        Ok(match cleaned(&reply.message.content) {
+            Ok(question) => Written::Question(question),
+            Err(why) => Written::Unusable(format!(
+                "{why}: {}",
+                reply.message.content.trim().replace('\n', " ")
+            )),
+        })
     }
 }
 

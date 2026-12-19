@@ -22,7 +22,7 @@ use crate::agent::scored;
 use crate::config::Models;
 use crate::derived::{Derived, DerivedFile};
 use crate::quack::{Quack, progress};
-use crate::writer::Writer;
+use crate::writer::{Writer, Written};
 use crate::{config, ingest_dir};
 
 const WORKSPACE: &str = "generate";
@@ -321,7 +321,7 @@ impl Maker<'_> {
         for value in &values {
             self.add(
                 "filter",
-                format!("How many rows of the {name} table have a {words} of \"{value}\"?"),
+                format!("How many rows of the {name} table have \"{value}\" as their {words}?"),
                 format!("the number of rows in the {name} table whose {words} is {value}"),
                 format!("SELECT count(*) FROM {t} WHERE {c} = {}", literal(value)),
             )?;
@@ -331,7 +331,7 @@ impl Maker<'_> {
             self.add(
                     "filter_sum",
                     format!(
-                        "What is the sum of {measured} over the rows of the {name} table with a {words} of \"{value}\"?"
+                        "What is the sum of {measured} over the rows of the {name} table that have \"{value}\" as their {words}?"
                     ),
                     format!(
                         "the total of {measured} over the rows of the {name} table whose {words} is {value}"
@@ -406,7 +406,7 @@ impl Maker<'_> {
         {
             self.add(
                 template,
-                format!("What is the {end} {words} in the {name} table?"),
+                format!("What is the {end} value of {words} in the {name} table?"),
                 format!("the {end} {words} in the {name} table"),
                 format!("SELECT CAST({function}({c}) AS VARCHAR) FROM {t}"),
             )?;
@@ -481,7 +481,7 @@ impl Maker<'_> {
                 self.add(
                     "join_count",
                     format!(
-                        "How many rows of the {a} table have a {through} matching a row of the {b} table whose {words} is \"{value}\"?"
+                        "How many rows of the {a} table have their {through} matching a row of the {b} table whose {words} is \"{value}\"?"
                     ),
                     format!(
                         "the number of rows in {a} that refer, through {through}, to a row of {b} whose {words} is {value}"
@@ -507,18 +507,21 @@ impl Maker<'_> {
                 )?;
             }
         }
-        let (Some(ranking), Some(looked_up)) = (from.measures().next(), to.measures().next())
-        else {
+        let Some(looked_up) = to.measures().next() else {
             return Ok(());
         };
-        let (m, ranked_by) = (ident(&ranking.name), ranking.words());
-        let ranked = format!(
-            "SELECT {m} AS a_measure FROM {} ORDER BY a_measure DESC NULLS LAST",
-            ident(a)
-        );
-        if self.one_winner(&ranked)? {
+        // The first measure whose highest value one row holds alone.
+        for ranking in from.measures() {
+            let (m, ranked_by) = (ident(&ranking.name), ranking.words());
+            let ranked = format!(
+                "SELECT {m} AS a_measure FROM {} ORDER BY a_measure DESC NULLS LAST",
+                ident(a)
+            );
+            if !self.one_winner(&ranked)? {
+                continue;
+            }
             let wanted = looked_up.words();
-            self.add(
+            return self.add(
                 "join_lookup",
                 format!(
                     "What is the {wanted} of the {b} row matched by the {through} of the {a} row with the highest {ranked_by}?"
@@ -530,7 +533,7 @@ impl Maker<'_> {
                     "SELECT b.{} FROM {on} ORDER BY a.{m} DESC NULLS LAST LIMIT 1",
                     ident(&looked_up.name)
                 ),
-            )?;
+            );
         }
         Ok(())
     }
@@ -538,7 +541,7 @@ impl Maker<'_> {
 
 #[derive(Debug, Deserialize)]
 struct ListedTable {
-    name: String,
+    table: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -549,9 +552,21 @@ struct DescribedColumn {
 
 /// What the workspace's tables hold, read through the binary.
 fn schema(quack: &Quack) -> Result<Vec<Table>> {
-    let listed: Vec<ListedTable> = quack.json(&["tables", "-w", WORKSPACE, "--format", "json"])?;
+    // `quack tables --format json` prints one object per table, a line each.
+    let args = ["tables", "-w", WORKSPACE, "--format", "json"];
+    let run = quack.run(&args)?;
+    if !run.ok() {
+        bail!("quack {}: {}", args.join(" "), run.failure());
+    }
+    let listed = run
+        .stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(serde_json::from_str::<ListedTable>)
+        .collect::<Result<Vec<_>, _>>()
+        .with_context(|| format!("quack {} printed: {}", args.join(" "), run.stdout))?;
     let mut tables = Vec::with_capacity(listed.len());
-    for ListedTable { name } in listed {
+    for ListedTable { table: name } in listed {
         let t = ident(&name);
         let described: Vec<DescribedColumn> = quack.json(&[
             "-q",
@@ -695,9 +710,12 @@ fn paraphrase(
             continue;
         };
         done = done.saturating_add(1);
-        let verdict = match writer.question(&entry.describes) {
-            Err(e) => format!("no question: {e:#}"),
-            Ok(question) => {
+        let verdict = match writer
+            .question(&entry.describes)
+            .context("the writer model did not answer")?
+        {
+            Written::Unusable(why) => format!("no question ({why})"),
+            Written::Question(question) => {
                 let case = Derived {
                     paraphrase: Some(question.clone()),
                     ..entry.clone()
