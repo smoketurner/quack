@@ -217,10 +217,7 @@ mod tests {
     }
 
     fn request() -> VectorSearchRequest<Filter<serde_json::Value>> {
-        VectorSearchRequest::builder()
-            .query("refund policy")
-            .samples(3)
-            .build()
+        VectorSearchRequest::new("refund policy", 3)
     }
 
     /// rig asks before every model call of a turn; the question is
