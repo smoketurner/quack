@@ -698,6 +698,8 @@ make test      # cargo test --workspace --all-features
 make eval      # the eval suite against Ollama: crates/quack-eval drives the built quack binary as a person would and scores its JSON (QUACK_EVAL_* models; eval.yml runs it nightly, never gating)
 make eval-offline   # the same with no model: ingestion by format, keyword and hybrid retrieval, ontology induction
 make eval-scale     # make eval, then the agent over the SPC tornado table (70,000 rows, downloaded once)
+make eval-derived   # make eval, then the agent over fixture/derived_questions.json: questions worked back from statements, literal and paraphrased (QUACK_EVAL_DERIVED_LIMIT caps them)
+make eval-generate  # derive those questions again from the fixture's tables, no model (EVAL_GENERATE_FLAGS=--ollama has a model write the paraphrases); QUACK_EVAL_HISTORY=FILE on any eval run adds it to a JSONL history and compares it with the last run on the same models
 make deny      # cargo deny check
 make bench     # criterion benchmarks: retrieval latency by workspace size, prompt assembly (BENCH_CHUNKS=1000000 for the 1M point)
 make release-gates   # no ring or OpenSSL in the runtime tree, then cargo deny

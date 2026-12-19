@@ -9,24 +9,36 @@
 //! Offline (no `--ollama`): ingestion by format, retrieval by keyword and
 //! hybrid search, and ontology induction, with no model anywhere. With
 //! `--ollama`: the same with real embeddings, then the agent's answers, the
-//! vision model, and with `--scale FILE` the agent over one large real table.
+//! vision model, with `--scale FILE` the agent over one large real table, and
+//! with `--derived` the agent over the questions `quack-eval generate`
+//! worked back from statements.
+//!
+//! `--history FILE` keeps a line per run and says how this run differs
+//! from the last one on the same models; `quack-eval history FILE` lists
+//! the runs.
 
 mod agent;
 mod config;
+mod derived;
 mod formats;
+mod generate;
+mod history;
 mod induction;
 mod quack;
 mod retrieval;
 mod vision;
+mod writer;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use serde::Serialize;
 
+use crate::derived::DerivedReport;
+use crate::history::{History, Record, RunInfo, TREND_RUNS};
 use crate::quack::{Quack, progress};
 
 #[derive(Debug, Parser)]
@@ -35,16 +47,28 @@ use crate::quack::{Quack, progress};
     about = "Run the evaluation suite against the built quack binary"
 )]
 struct Cli {
+    #[command(subcommand)]
+    verb: Option<Verb>,
     /// The quack binary to drive.
-    #[arg(long, default_value_os_t = default_binary())]
+    #[arg(long, global = true, default_value_os_t = default_binary())]
     quack: PathBuf,
     /// The fixture directory.
-    #[arg(long, default_value_os_t = default_fixture())]
+    #[arg(long, global = true, default_value_os_t = default_fixture())]
     fixture: PathBuf,
     /// Use the Ollama models named by `QUACK_EVAL_*` for embeddings, the
     /// agent, and the vision model.
-    #[arg(long)]
+    #[arg(long, global = true)]
     ollama: bool,
+    /// Also ask the questions derived from statements
+    /// (`fixture/derived_questions.json`; needs --ollama).
+    /// `QUACK_EVAL_DERIVED_LIMIT` caps how many statements are asked about.
+    #[arg(long)]
+    derived: bool,
+    /// Add this run as a line to this JSONL file and say how it differs
+    /// from the last run there on the same models (or set
+    /// `QUACK_EVAL_HISTORY`).
+    #[arg(long, value_name = "FILE", env = "QUACK_EVAL_HISTORY")]
+    history: Option<PathBuf>,
     /// A large CSV to load as the table `tornadoes` and ask the scale
     /// questions over (needs --ollama).
     #[arg(long, value_name = "FILE")]
@@ -52,6 +76,27 @@ struct Cli {
     /// Write the report as JSON here too (or set `QUACK_EVAL_OUT`).
     #[arg(long, value_name = "FILE", env = "QUACK_EVAL_OUT")]
     out: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Verb {
+    /// Derive questions from statements over the fixture's tables and
+    /// write `fixture/derived_questions.json`; with --ollama, also have a
+    /// model write each one as a person would ask it.
+    Generate {
+        /// Write nothing: fail when the file differs from what the
+        /// generator makes now.
+        #[arg(long)]
+        check: bool,
+    },
+    /// List the runs a history file holds on its newest run's models.
+    History {
+        /// The JSONL file `--history` wrote.
+        file: PathBuf,
+        /// How many of the newest runs to list.
+        #[arg(long, default_value_t = TREND_RUNS)]
+        runs: usize,
+    },
 }
 
 /// `part / whole` over counts of fixture-sized things, where the precision
@@ -73,6 +118,7 @@ fn default_fixture() -> PathBuf {
 /// The whole report, as `QUACK_EVAL_OUT` writes it.
 #[derive(Debug, Serialize)]
 struct Report {
+    run: RunInfo,
     formats: formats::FormatsReport,
     retrieval: retrieval::RetrievalReport,
     induction: induction::InductionReport,
@@ -84,6 +130,8 @@ struct Report {
     vision: Option<vision::VisionReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scale: Option<ScaleReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    derived: Option<DerivedReport>,
 }
 
 /// The agent over one large real table.
@@ -97,7 +145,16 @@ struct ScaleReport {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(&cli) {
+    let done = match &cli.verb {
+        None => run(&cli),
+        Some(Verb::Generate { check }) => {
+            let models = cli.ollama.then(config::Models::from_env);
+            generate::run(&cli.quack, &cli.fixture, models.as_ref(), *check)
+        }
+        Some(Verb::History { file, runs }) => History::load(file)
+            .and_then(|history| history.trend(*runs, &mut std::io::stdout().lock())),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             progress(&format!("eval failed: {e:#}"));
@@ -120,6 +177,10 @@ fn run(cli: &Cli) -> Result<()> {
     if cli.scale.is_some() && models.is_none() {
         bail!("--scale needs --ollama: the scale questions go to the chat model");
     }
+    if cli.derived && models.is_none() {
+        bail!("--derived needs --ollama: the derived questions go to the chat model");
+    }
+    let run = RunInfo::gather(&quack);
     let fixture = &cli.fixture;
 
     let formats = formats::evaluate(&quack, fixture)?;
@@ -137,6 +198,7 @@ fn run(cli: &Cli) -> Result<()> {
     induction.print(&mut out)?;
 
     let mut report = Report {
+        run,
         formats,
         retrieval,
         induction,
@@ -144,6 +206,7 @@ fn run(cli: &Cli) -> Result<()> {
         agent: None,
         vision: None,
         scale: None,
+        derived: None,
     };
     if let Some(models) = &models {
         const WORKSPACE: &str = "agent";
@@ -166,6 +229,14 @@ fn run(cli: &Cli) -> Result<()> {
             ),
         )?;
         report.agent = Some(agent);
+        if cli.derived {
+            let limit = std::env::var("QUACK_EVAL_DERIVED_LIMIT")
+                .ok()
+                .and_then(|v| v.trim().parse().ok());
+            let derived = derived::evaluate(&quack, WORKSPACE, fixture, models.repeat, limit)?;
+            derived.print(&mut out, &models.chat)?;
+            report.derived = Some(derived);
+        }
         if let Some(model) = &models.vision {
             let vision = vision::evaluate(&quack, WORKSPACE, fixture, model)?;
             vision.print(&mut out)?;
@@ -186,6 +257,11 @@ fn run(cli: &Cli) -> Result<()> {
     if let Some(path) = &cli.out {
         std::fs::write(path, serde_json::to_string_pretty(&report)?)
             .with_context(|| format!("writing {}", path.display()))?;
+    }
+    if let Some(path) = &cli.history {
+        let record = Record::of(&report);
+        History::load(path)?.compare(&record, &mut out)?;
+        History::append(path, &record)?;
     }
     Ok(())
 }

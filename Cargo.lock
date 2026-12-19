@@ -4502,6 +4502,7 @@ version = "2026.12.1"
 dependencies = [
  "anyhow",
  "clap",
+ "jiff",
  "serde",
  "serde_json",
  "tempfile",

@@ -20,7 +20,7 @@ WORKSPACE ?= storms
 # The crate whose templates Tailwind scans; its built CSS is committed.
 SERVER_CRATE ?= quack-server
 
-.PHONY: all build check clean setup doc fmt fmt-check lint test test-coverage test-mutants deny crypto-gates release-gates eval eval-offline eval-scale build-debug image hooks css-dev css-build editor-build run run-server demo-data help
+.PHONY: all build check clean setup doc fmt fmt-check lint test test-coverage test-mutants deny crypto-gates release-gates eval eval-offline eval-scale eval-derived eval-generate build-debug image hooks css-dev css-build editor-build run run-server demo-data help
 
 all: build
 
@@ -80,6 +80,12 @@ eval-scale: build-debug ## make eval, then the agent over a real 70,000-row tabl
 	@mkdir -p $(EVAL_CACHE)
 	@test -s $(EVAL_CACHE)/tornadoes.csv || { echo "downloading $(EVAL_SCALE_URL)"; curl -fsSL -o $(EVAL_CACHE)/tornadoes.csv.part "$(EVAL_SCALE_URL)" && mv $(EVAL_CACHE)/tornadoes.csv.part $(EVAL_CACHE)/tornadoes.csv; }
 	$(CARGO) run -p quack-eval -- --ollama --scale $(EVAL_CACHE)/tornadoes.csv
+
+eval-derived: build-debug ## make eval, then the agent over the questions derived from statements (fixture/derived_questions.json; QUACK_EVAL_DERIVED_LIMIT caps them)
+	$(CARGO) run -p quack-eval -- --ollama --derived
+
+eval-generate: build-debug ## Derive the questions again from the fixture's tables (no model); EVAL_GENERATE_FLAGS=--ollama also has a model write each as a person would ask it
+	$(CARGO) run -p quack-eval -- generate $(EVAL_GENERATE_FLAGS)
 
 build-debug: ## Build the quack binary in the dev profile (what the eval drives)
 	$(CARGO) build --bin quack

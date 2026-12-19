@@ -6,6 +6,12 @@ name: Eval
 # questions, and the vision model reading a notice. It never gates a pull
 # request: what a model writes varies from run to run, so each run is a sample
 # to compare with the last, shown in the job summary and uploaded as JSON.
+#
+# The comparison is the harness's own: every run adds a line to
+# eval-history.jsonl (the commit, the models, every number, and whether each
+# case passed) and says which cases changed sides since the last run on the
+# same models. The file travels from run to run as the `eval-history`
+# artifact, so the job needs no write permission on the repository.
 on:
   schedule:
     - cron: "17 5 * * *"
@@ -47,6 +53,8 @@ jobs:
     timeout-minutes: 150
     permissions:
       contents: read
+      # To download the history artifact of an earlier run.
+      actions: read
     env:
       # A scheduled run has no inputs, so each falls back to the default.
       QUACK_EVAL_CHAT_MODEL: ${{ inputs.chat_model || 'qwen2.5:3b' }}
@@ -54,6 +62,7 @@ jobs:
       QUACK_EVAL_EMBEDDING_DIMENSION: ${{ inputs.embedding_dimension || '768' }}
       QUACK_EVAL_VISION_MODEL: ${{ inputs.vision_model || 'qwen2.5vl:3b' }}
       QUACK_EVAL_OUT: eval.json
+      QUACK_EVAL_HISTORY: eval-history.jsonl
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -109,6 +118,24 @@ jobs:
           if [ "${QUACK_EVAL_VISION_MODEL}" != "none" ]; then
             ollama pull "${QUACK_EVAL_VISION_MODEL}"
           fi
+      - name: Restore the history
+        # The newest earlier run of this workflow on this branch that kept
+        # one. None yet (or an expired artifact) starts a new history.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          runs=$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow eval.yml \
+            --branch "${GITHUB_REF_NAME}" --status completed --limit 20 \
+            --json databaseId --jq '.[].databaseId') || runs=""
+          for run in ${runs}; do
+            if gh run download "${run}" --repo "${GITHUB_REPOSITORY}" \
+              --name eval-history --dir . 2>/dev/null; then
+              echo "history of run ${run}: $(wc -l < eval-history.jsonl) runs"
+              exit 0
+            fi
+          done
+          echo "no earlier history: this run starts one"
       - name: Run the evaluation
         # Both streams show in the job log as they come. The report (stdout)
         # is also kept in eval.txt for the summary, and the build output and
@@ -138,4 +165,14 @@ jobs:
             eval.json
             eval.txt
             eval.log
+          if-no-files-found: ignore
+      - name: Upload the history
+        # Also when the run failed or timed out, with the file as restored,
+        # so one bad night does not break the chain.
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eval-history
+          path: eval-history.jsonl
+          retention-days: 90
           if-no-files-found: ignore
