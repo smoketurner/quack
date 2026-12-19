@@ -262,7 +262,7 @@ impl EmbeddingModel for OllamaEmbedder {
         // A non-success status becomes the transport's error, body and all.
         let response = self.endpoint.http.send(request).await?;
         let response = http_client::reject_non_success(response).await?;
-        let bytes = http_client::read_all(response.into_body()).await?;
+        let bytes = response.into_body().read_all().await?;
         let parsed: OllamaEmbedResponse = serde_json::from_slice(&bytes)?;
         if parsed.embeddings.len() != texts.len() {
             return Err(ProviderError::Response(format!(
@@ -1020,7 +1020,7 @@ impl OllamaEndpoint {
             .body(RequestBody::Bytes(Bytes::from(body)))?;
         let response = self.http.send(request).await?;
         let response = http_client::reject_non_success(response).await?;
-        let bytes = http_client::read_all(response.into_body()).await?;
+        let bytes = response.into_body().read_all().await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 

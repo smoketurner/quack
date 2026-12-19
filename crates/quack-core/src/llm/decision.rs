@@ -973,7 +973,9 @@ impl Asker<'_> {
         match sent {
             Ok(response) => {
                 let status = response.status();
-                let bytes = http_client::read_all(response.into_body())
+                let bytes = response
+                    .into_body()
+                    .read_all()
                     .await
                     .map_err(|e| Error::Llm(format!("ollama: {e}")))?;
                 Reply::from_status(status, &bytes)

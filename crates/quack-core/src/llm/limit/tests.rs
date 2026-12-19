@@ -70,7 +70,9 @@ async fn call(client: LimitedHttp, url: String, body: &'static str) -> Bytes {
     let response = Egress::scope(Some(Egress::NoWorkspace), sent)
         .await
         .unwrap_or_else(|e| fail(&e.to_string()));
-    http_client::read_all(response.into_body())
+    response
+        .into_body()
+        .read_all()
         .await
         .unwrap_or_else(|e| fail(&e.to_string()))
 }
@@ -420,10 +422,9 @@ async fn a_reply_that_stands_keeps_its_body() {
 
     let body = reread(BoundedBody {
         bytes: Bytes::from_static(b"quota"),
-        truncated: false,
-        failure: None,
+        end: BodyEnd::Complete,
     });
-    let read = http_client::read_all(body).await;
+    let read = body.read_all().await;
     assert_eq!(read.ok().as_deref(), Some(b"quota".as_slice()));
 }
 

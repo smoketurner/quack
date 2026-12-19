@@ -29,10 +29,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use futures::Stream;
-use futures::stream::{self, BoxStream};
+use futures::stream;
 use rig::ProviderError;
 use rig::http_client::{
-    self, BoundedBody, HttpClientExt, Request, RequestBody, ReqwestClient, Response,
+    self, BodyEnd, BoundedBody, HttpClientExt, Request, RequestBody, ReqwestClient, Response,
+    ResponseBody,
 };
 use tokio::sync::oneshot;
 
@@ -491,36 +492,36 @@ impl LimitedHttp {
     }
 }
 
-/// A response body as rig's transports hand it over: its chunks, in order.
-type Body = BoxStream<'static, Result<Bytes, http_client::Error>>;
-
 /// A byte stream that releases its permit when it ends or fails, not only
 /// when it is dropped, so a finished response never holds the model.
 struct Holding {
-    inner: Body,
+    inner: ResponseBody,
     permit: Option<GatePermit>,
 }
 
 impl Holding {
     /// `inner`, holding `permit` until it ends.
-    fn boxed(inner: Body, permit: Option<GatePermit>) -> Body {
-        Box::pin(Self { inner, permit })
+    fn boxed(inner: ResponseBody, permit: Option<GatePermit>) -> ResponseBody {
+        ResponseBody::stream(Self { inner, permit })
     }
 }
 
 /// The body of a failing reply that was read to classify it, as a body
 /// again: the bytes read (an error body past 64 KiB is cut there, as rig
 /// cuts one), then the error that ended the read, if one did.
-fn reread(read: BoundedBody) -> Body {
-    let chunks = iter::once(Ok(read.bytes)).chain(read.failure.map(Err));
-    Box::pin(stream::iter(chunks))
+fn reread(read: BoundedBody) -> ResponseBody {
+    let failure = match read.end {
+        BodyEnd::Failed(error) => Some(Err(error)),
+        _ => None,
+    };
+    ResponseBody::stream(stream::iter(iter::once(Ok(read.bytes)).chain(failure)))
 }
 
 impl Stream for Holding {
     type Item = Result<Bytes, http_client::Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        let polled = self.inner.as_mut().poll_next(cx);
+        let polled = Pin::new(&mut self.inner).poll_next(cx);
         if matches!(polled, Poll::Ready(None | Some(Err(_)))) {
             self.permit = None;
         }
@@ -562,7 +563,8 @@ impl HttpClientExt for LimitedHttp {
     fn send(
         &self,
         req: Request<RequestBody>,
-    ) -> impl Future<Output = Result<Response<Body>, http_client::Error>> + Send + 'static {
+    ) -> impl Future<Output = Result<Response<ResponseBody>, http_client::Error>> + Send + 'static
+    {
         let inner = self.inner.clone();
         let (parts, body) = req.into_parts();
         // The gate is chosen by the model the body names.
@@ -603,9 +605,9 @@ impl HttpClientExt for LimitedHttp {
                         // The failing attempt's body says what kind of
                         // failure it is, and can name the wait.
                         let (head, body) = response.into_parts();
-                        let read =
-                            http_client::read_bounded(body, http_client::DEFAULT_ERROR_BODY_LIMIT)
-                                .await;
+                        let read = body
+                            .read_bounded(http_client::DEFAULT_ERROR_BODY_LIMIT)
+                            .await;
                         let again = a.wait_for_status(
                             attempt,
                             status,
