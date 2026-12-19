@@ -27,6 +27,7 @@ checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "version_check",
@@ -5084,7 +5085,7 @@ dependencies = [
 [[package]]
 name = "rig"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "rig-agent",
  "rig-bedrock",
@@ -5101,7 +5102,7 @@ dependencies = [
 [[package]]
 name = "rig-agent"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "async-stream",
  "futures",
@@ -5121,7 +5122,7 @@ dependencies = [
 [[package]]
 name = "rig-bedrock"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "async-stream",
  "aws-config",
@@ -5145,7 +5146,7 @@ dependencies = [
 [[package]]
 name = "rig-cassette"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "base64 0.23.1",
  "futures",
@@ -5159,7 +5160,7 @@ dependencies = [
 [[package]]
 name = "rig-core"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "async-stream",
  "base64 0.23.1",
@@ -5192,7 +5193,7 @@ dependencies = [
 [[package]]
 name = "rig-derive"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro-crate",
@@ -5204,7 +5205,7 @@ dependencies = [
 [[package]]
 name = "rig-http"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "bytes",
  "futures",
@@ -5220,7 +5221,7 @@ dependencies = [
 [[package]]
 name = "rig-memory"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -5233,7 +5234,7 @@ dependencies = [
 [[package]]
 name = "rig-postgres"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "pgvector",
  "rig-core",
@@ -5247,7 +5248,7 @@ dependencies = [
 [[package]]
 name = "rig-reqwest"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "bytes",
  "futures",
@@ -5261,7 +5262,7 @@ dependencies = [
 [[package]]
 name = "rig-sqlite"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "rig-core",
  "rig-memory",
@@ -5277,7 +5278,7 @@ dependencies = [
 [[package]]
 name = "rig-typesafeai"
 version = "0.48.0-rc.3"
-source = "git+https://github.com/0xPlaygrounds/rig?rev=a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47#a2dd1c7c3a4f6f0bac0bbcda95019219ed80fe47"
+source = "git+https://github.com/0xPlaygrounds/rig?rev=abbdf0c5023f93398d8c1f22f29814984c93d5d9#abbdf0c5023f93398d8c1f22f29814984c93d5d9"
 dependencies = [
  "http",
  "rig-core",
