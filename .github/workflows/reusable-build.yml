@@ -307,7 +307,7 @@ jobs:
         # Azure Trusted Signing over GitHub OIDC; the signing tool is an x86_64
         # executable, which the arm64 runner runs under emulation.
         if: matrix.platform == 'windows' && steps.signing.outputs.windows_sign == 'true'
-        uses: skeeto/aas-sign@v1.1.1
+        uses: skeeto/aas-sign@v1.2.1
         with:
           version: v1.1.0
           endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
