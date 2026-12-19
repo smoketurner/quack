@@ -262,7 +262,6 @@ impl ChatModel {
 
     /// A rig agent on the model with its settings applied; `temperature` is
     /// sent only where [`ChatSettings`] says the model takes one.
-    #[must_use]
     pub fn agent(self, temperature: f64) -> AgentBuilder {
         let ChatSettings {
             wire,
