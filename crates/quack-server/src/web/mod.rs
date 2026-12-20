@@ -1717,7 +1717,7 @@ async fn documents(
     let access = Access::resolve(&app, identity, &id, Need::READ).await?;
     let (rows, embeddings_note) = access
         .audited(&app, Audit::read(AuditAction::Page, "documents"), async {
-            let rows = DocumentRows::load(&app, &access, query.listing())
+            let rows = Box::pin(DocumentRows::load(&app, &access, query.listing()))
                 .await?
                 .render()?;
             let embeddings_note = app.read(&id, WorkspaceDb::embedding_status).await?.note();
@@ -1794,11 +1794,13 @@ async fn document_rows(
             &app,
             Audit::read(AuditAction::Page, "document_rows"),
             async {
-                Ok(
-                    DocumentRows::load(&app, &access, DocumentListing::default())
-                        .await?
-                        .render()?,
-                )
+                Ok(Box::pin(DocumentRows::load(
+                    &app,
+                    &access,
+                    DocumentListing::default(),
+                ))
+                .await?
+                .render()?)
             },
         )
         .await?;
@@ -1818,7 +1820,12 @@ async fn document_status(
             async {
                 let DocumentRows {
                     documents, pending, ..
-                } = DocumentRows::load(&app, &access, DocumentListing::default()).await?;
+                } = Box::pin(DocumentRows::load(
+                    &app,
+                    &access,
+                    DocumentListing::default(),
+                ))
+                .await?;
                 Ok(DocumentStatuses { documents, pending }.render()?)
             },
         )
