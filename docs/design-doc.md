@@ -3832,7 +3832,12 @@ needs no model and runs in under a minute:
 - precision and recall of `quack ontology propose --auto-accept` against a hand-written
   expected ontology, read back through `quack ontology show --format json`.
 
-With `QUACK_EVAL_OUT` set, it also writes the numbers as JSON for a before/after diff.
+With `QUACK_EVAL_OUT` set, it also writes the numbers as JSON for a before/after diff, and
+with `QUACK_EVAL_HISTORY` it adds the run as one line to a JSONL file (the commit, `quack
+--version`, the models, every headline number, and whether each case passed) and says which
+cases changed sides since the newest earlier run on the same models, each with how often it
+passed in the ten runs before: a case right in nine of ten and wrong now is a regression to
+read, one right in two of ten is noise. `quack-eval history FILE` lists the runs.
 
 `make eval` (`--ollama`) adds what only a model shows. The agent answers
 `fixture/agent_questions.json` through `quack -p ... -f json` (a follow-up through `-r
@@ -3851,7 +3856,24 @@ asks six questions scored by the rows of an `expect_sql` the harness runs itself
 answers are reported, never failed. The models are `QUACK_EVAL_*` variables defaulting to
 what a developer machine runs (`gpt-oss:20b`, `embeddinggemma-2`, `gemma4:e4b`), and
 `.github/workflows/eval.yml` runs it nightly and on dispatch, outside CI, on smaller models it
-names itself, with the report in the job summary and the JSON as an artifact.
+names itself, with the report in the job summary and the JSON as an artifact; the history
+file travels from one nightly run to the next as an artifact of its own, so the job writes
+nothing to the repository.
+
+`make eval-derived` (`--derived`) adds questions that were not written by hand.
+`quack-eval generate` starts from the other end of an answer: it reads the fixture's tables
+through the binary, writes every statement a fixed set of templates allows (counts, filters on
+a grouping column's most and least common value, totals, the group or the row with the
+highest, a date column's ends and fullest month, and the same across a column whose values are
+all another table's keys), runs each, and keeps those with exactly one answer, refusing a
+"which has the most" whose winner is tied. Each kept statement is committed in
+`fixture/derived_questions.json` with a literal question in the schema's own words and a plain
+description of the figure. That much uses no model and is reproducible (`generate --check`).
+With a model, the description (never the SQL) is turned into the question a person would ask,
+and the paraphrase is kept only once the agent, asked it cold, returns the statement's rows.
+Both forms are scored like any table question, by the rows of the statement, and tallied
+apart, so the gap between them is what phrasing costs. The nightly run does not ask them yet:
+it already runs close to its time limit on a CPU runner.
 
 Decoys make the retrieval fixture discriminate issue #77's identifier-joining and
 phrase-filter fix rather than score 1.000 either way. Five identifier questions (`SR-8841`,

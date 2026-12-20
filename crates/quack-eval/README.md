@@ -10,14 +10,42 @@ library would never see it.
 make eval-offline   # no model: ingestion by format, keyword and hybrid retrieval, ontology induction
 make eval           # with Ollama: real embeddings, the agent's answers, the vision model
 make eval-scale     # make eval, then the agent over a real 70,000-row table
+make eval-derived   # make eval, then the agent over the questions derived from statements
+make eval-generate  # derive those questions again from the fixture's tables (no model)
 cargo run -p quack-eval -- --help
 ```
 
 Nothing fails on a wrong answer. Every case is scored and printed as its section ends, so a
 change to a prompt or a model shows up as a number to compare between runs; what a model
 writes varies between runs, so one run is a sample, not a verdict. `QUACK_EVAL_OUT=eval.json`
-(or `--out`) keeps the numbers. Progress goes to stderr, one line per model call, so a run of
-minutes is never silent.
+(or `--out`) keeps the numbers, with the commit, the branch, and `quack --version` under `run`.
+Progress goes to stderr, one line per model call, so a run of minutes is never silent.
+
+## Runs over time
+
+`QUACK_EVAL_HISTORY=eval-history.jsonl` (or `--history`) adds each run as one line to that
+file: what ran (`run`), the models, every headline number by name (`agent.correct`,
+`agent[join].correct`, `retrieval.hybrid.mrr`), and whether each case passed. Before it adds
+the line, the run says how it differs from the newest earlier run on the same chat, embedding,
+and vision models (a different model is a different experiment, so it is never compared):
+
+```
+Against the last run on these models (e22b6d6, 2026-12-18T11:15:19Z; one of 14 in the history)
+  agent: 21/34 -> 20/34
+    now wrong: Which state has the largest population? (right in 9 of the 10 runs before)
+    now right: How many fatalities were children? (right in 2 of the 10 runs before)
+  retrieval.hybrid.mrr: 0.812 -> 0.840
+```
+
+The count after each case is what tells a regression from a case that has always wavered: a
+question right in 9 of the 10 runs before and wrong now is worth reading; one right in 2 of 10
+is noise. `quack-eval history FILE [--runs N]` lists the runs, one line each, with the passed
+count of every section.
+
+The nightly workflow carries the file from run to run as the `eval-history` artifact (each
+run downloads the newest earlier one, adds its line, and uploads it again), so the job holds
+no write permission on the repository. An artifact lasts 90 days: the history survives as
+long as one run in any 90 days keeps it.
 
 ## Sections
 
@@ -29,6 +57,7 @@ minutes is never silent.
 | Agent (`--ollama`) | `quack -p QUESTION -f json`, `-r SESSION` for a follow-up | the rows a `run_sql` step returned, the prose, the tool used, the citation, the exit sentence, a refused write |
 | Vision (`--ollama`) | `quack ingest` of an image, a scanned PDF, and a DOCX with a figure | the notice's words found in the ingested text |
 | Scale (`--scale FILE`) | `quack ingest` of one large CSV, then the agent | rows against `quack -q` of each question's `expect_sql` |
+| Derived (`--derived`) | `quack -p` for every entry of `fixture/derived_questions.json`, literal and paraphrased | rows against `quack -q` of the entry's `sql` |
 
 ### Scoring the agent
 
@@ -52,6 +81,55 @@ A `follow_up` is asked on the same session (`-r`). `kind` groups the tally: `tab
 `mistyped` (figures stored as text), `unanswerable`, `ambiguous`, `write`, `follow_up`,
 `scale`.
 
+## Derived questions
+
+A hand-written question starts from what a person wants to know. A derived one starts from the
+other end: a statement that runs over the fixture's tables, whose rows are the answer, worked
+back to the question. `quack-eval generate` (`make eval-generate`) loads `tables/` and
+`agent_tables/` through the binary, reads what they hold with `quack tables` and `quack -q`
+(column types, distinct counts, the column with a different value in every row, which text
+column's values are all another table's keys), and writes every statement its templates allow:
+
+| Template | Statement |
+|---|---|
+| `count`, `distinct` | rows of a table; different values of a grouping column |
+| `filter`, `filter_sum` | rows, or a measure's total, where a grouping column is its most or least common value |
+| `top_group`, `group_sum` | the group with the most rows; with the highest total of a measure |
+| `max`, `sum`, `argmax` | a measure's highest value and total; the key of the row that holds the highest |
+| `earliest`, `latest`, `month` | a date column's ends; the rows of its fullest month |
+| `join_count`, `join_top`, `join_lookup` | the same across a column that refers to another table's key |
+
+It runs each and keeps those with exactly one answer: one row, not null, and for a "which has
+the most" statement a winner that is not tied with the runner-up, since a tie is a question
+with two right answers. Each kept statement gets a literal `question` written by its template,
+which names the table, the column, and the value as stored, and `describes`, the figure in
+plain words. No model is involved, and the same fixture gives the same file;
+`quack-eval generate --check` fails when the committed file differs from what the generator
+makes now.
+
+`make eval-generate EVAL_GENERATE_FLAGS=--ollama` then adds a `paraphrase` to every entry that
+has none: `QUACK_EVAL_WRITER_MODEL` (the chat model when unset) is shown `describes`, never the
+SQL, and writes the question a person who has not seen the schema would ask; the agent is then
+asked it cold on `QUACK_EVAL_CHAT_MODEL`, and the paraphrase is kept only when a `run_sql` step
+returned the statement's rows. A paraphrase that changed the question's meaning fails that
+check, and so does one the checking model cannot answer, so generate with the strongest model
+at hand: what a weak checker cannot answer never enters the file. The file is saved after each
+one.
+
+The file is meant to be edited. The generator matches entries by `sql` and keeps a `question`
+or `paraphrase` changed by hand and `"skip": true`, which leaves an entry out of every run (a
+statement that runs but that no one would ask, such as the total of an age column).
+
+A run with `--derived` reports the literal questions and the paraphrases apart, each tallied by
+template. The gap between the two tables is what phrasing costs: the same statements, asked in
+the schema's words and in a person's. `QUACK_EVAL_DERIVED_LIMIT=N` asks about N statements
+spread evenly over the file, the same N every run.
+
+What this does not measure: a derived question is only as varied as its templates, so the
+hand-written questions stay the place for ambiguity, unanswerable questions, writes, documents,
+and follow-ups. And the literal questions are easy by construction; they are a floor, the check
+that the agent can do the plain thing, not a measure of how well it understands people.
+
 ## Settings
 
 | Variable | Default |
@@ -64,6 +142,9 @@ A `follow_up` is asked on the same session (`-r`). `kind` groups the tally: `tab
 | `QUACK_EVAL_TURN_SECONDS` | `300`: a question past it is stopped and scored as timed out |
 | `QUACK_EVAL_REPEAT` | `1`: past one, each question is asked that many times and the report counts the questions answered the same every time |
 | `QUACK_EVAL_OUT` | unset: a path to write the report as JSON |
+| `QUACK_EVAL_HISTORY` | unset: a JSONL file to add this run to and compare it against |
+| `QUACK_EVAL_DERIVED_LIMIT` | unset: with `--derived`, how many statements to ask about |
+| `QUACK_EVAL_WRITER_MODEL` | the chat model: the Ollama model that writes paraphrases for `generate --ollama` |
 
 The defaults are what a developer machine runs; `.github/workflows/eval.yml` names smaller
 models for its CPU runner and runs nightly, never gating a pull request.
@@ -100,6 +181,9 @@ models for its CPU runner and runs nightly, never gating a pull request.
 - `expected_ontology.json`: what `quack ontology propose` should propose from `tables/`.
 - `agent_questions.json`: 32 questions for the agent (18 follow-ups and shapes included);
   `scale_questions.json`: 6 over the SPC tornado table, scored by `expect_sql`.
+- `derived_questions.json`: 64 statements over `tables/` and `agent_tables/` with the
+  question worked back from each (see Derived questions); made by `quack-eval generate`,
+  five of them (totals of an age column) marked `skip` by hand.
 - `vision/`: `posted-sign.jpg`, a picture of a short notice; `records-scan.pdf`, a typed cover
   page and a page that is only that picture; `shelter-memo.docx`, a memo with the picture as a
   figure. No file name holds a word the cases are scored on.

@@ -93,7 +93,7 @@ dependencies:
         repo_id: 288485773
     'dtolnay/rust-toolchain@nightly':
         ref: 'nightly'
-        commit: 'sha1-6a52aad76a94a5fbc50d567bb5be24419801c1fb'
+        commit: 'sha1-433b34784f5b975f1a98afdfcd8723899f9db394'
         owner_id: 1940490
         repo_id: 260749683
     'embarkstudios/cargo-deny-action@v2.1.5':
