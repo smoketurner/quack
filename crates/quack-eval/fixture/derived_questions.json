@@ -1,6 +1,7 @@
 [
   {
     "question": "How many rows does the events table have?",
+    "paraphrase": "How many storm events are on record?",
     "template": "count",
     "describes": "the number of rows in the events table",
     "sql": "SELECT count(*) FROM \"events\"",
@@ -12,6 +13,7 @@
   },
   {
     "question": "How many different event type values does the events table have?",
+    "paraphrase": "How many different kinds of storm event are there?",
     "template": "distinct",
     "describes": "the number of different values of event type in the events table",
     "sql": "SELECT count(DISTINCT \"event_type\") FROM \"events\"",
@@ -23,6 +25,7 @@
   },
   {
     "question": "Which event type appears in the most rows of the events table?",
+    "paraphrase": "Which kind of storm event happened most often?",
     "template": "top_group",
     "describes": "the event type that the most rows of the events table have",
     "sql": "SELECT \"event_type\" FROM \"events\" WHERE \"event_type\" IS NOT NULL GROUP BY \"event_type\" ORDER BY count(*) DESC LIMIT 1",
@@ -34,6 +37,7 @@
   },
   {
     "question": "How many rows of the events table have \"Tornado\" as their event type?",
+    "paraphrase": "How many tornadoes were recorded?",
     "template": "filter",
     "describes": "the number of rows in the events table whose event type is Tornado",
     "sql": "SELECT count(*) FROM \"events\" WHERE \"event_type\" = 'Tornado'",
@@ -45,6 +49,7 @@
   },
   {
     "question": "How many rows of the events table have \"Flash Flood\" as their event type?",
+    "paraphrase": "How many flash floods were recorded?",
     "template": "filter",
     "describes": "the number of rows in the events table whose event type is Flash Flood",
     "sql": "SELECT count(*) FROM \"events\" WHERE \"event_type\" = 'Flash Flood'",
@@ -56,6 +61,7 @@
   },
   {
     "question": "What is the sum of deaths direct over the rows of the events table that have \"Tornado\" as their event type?",
+    "paraphrase": "How many direct deaths did tornadoes cause, going by the storm events' own figures?",
     "template": "filter_sum",
     "describes": "the total of deaths direct over the rows of the events table whose event type is Tornado",
     "sql": "SELECT sum(\"deaths_direct\") FROM \"events\" WHERE \"event_type\" = 'Tornado'",
@@ -67,6 +73,7 @@
   },
   {
     "question": "Which event type has the highest total deaths direct in the events table?",
+    "paraphrase": "Which kind of storm event caused the most direct deaths in total?",
     "template": "group_sum",
     "describes": "the event type whose rows of the events table add up to the highest deaths direct",
     "sql": "SELECT \"event_type\" FROM \"events\" WHERE \"event_type\" IS NOT NULL GROUP BY \"event_type\" ORDER BY sum(\"deaths_direct\") DESC NULLS LAST LIMIT 1",
@@ -78,6 +85,7 @@
   },
   {
     "question": "Which event type has the highest total damage property usd in the events table?",
+    "paraphrase": "Which kind of storm event did the most property damage in total?",
     "template": "group_sum",
     "describes": "the event type whose rows of the events table add up to the highest damage property usd",
     "sql": "SELECT \"event_type\" FROM \"events\" WHERE \"event_type\" IS NOT NULL GROUP BY \"event_type\" ORDER BY sum(\"damage_property_usd\") DESC NULLS LAST LIMIT 1",
@@ -89,6 +97,7 @@
   },
   {
     "question": "How many different state values does the events table have?",
+    "paraphrase": "How many different states had storm events?",
     "template": "distinct",
     "describes": "the number of different values of state in the events table",
     "sql": "SELECT count(DISTINCT \"state\") FROM \"events\"",
@@ -100,6 +109,7 @@
   },
   {
     "question": "Which state appears in the most rows of the events table?",
+    "paraphrase": "Which state had the most storm events?",
     "template": "top_group",
     "describes": "the state that the most rows of the events table have",
     "sql": "SELECT \"state\" FROM \"events\" WHERE \"state\" IS NOT NULL GROUP BY \"state\" ORDER BY count(*) DESC LIMIT 1",
@@ -111,6 +121,7 @@
   },
   {
     "question": "How many rows of the events table have \"TENNESSEE\" as their state?",
+    "paraphrase": "How many storm events happened in Tennessee?",
     "template": "filter",
     "describes": "the number of rows in the events table whose state is TENNESSEE",
     "sql": "SELECT count(*) FROM \"events\" WHERE \"state\" = 'TENNESSEE'",
@@ -122,6 +133,7 @@
   },
   {
     "question": "How many rows of the events table have \"ARIZONA\" as their state?",
+    "paraphrase": "How many storm events happened in Arizona?",
     "template": "filter",
     "describes": "the number of rows in the events table whose state is ARIZONA",
     "sql": "SELECT count(*) FROM \"events\" WHERE \"state\" = 'ARIZONA'",
@@ -133,6 +145,7 @@
   },
   {
     "question": "What is the sum of deaths direct over the rows of the events table that have \"TENNESSEE\" as their state?",
+    "paraphrase": "How many direct deaths did storm events in Tennessee cause, going by the events' own figures?",
     "template": "filter_sum",
     "describes": "the total of deaths direct over the rows of the events table whose state is TENNESSEE",
     "sql": "SELECT sum(\"deaths_direct\") FROM \"events\" WHERE \"state\" = 'TENNESSEE'",
@@ -144,6 +157,7 @@
   },
   {
     "question": "Which state has the highest total deaths direct in the events table?",
+    "paraphrase": "Which state had the most direct deaths from storm events?",
     "template": "group_sum",
     "describes": "the state whose rows of the events table add up to the highest deaths direct",
     "sql": "SELECT \"state\" FROM \"events\" WHERE \"state\" IS NOT NULL GROUP BY \"state\" ORDER BY sum(\"deaths_direct\") DESC NULLS LAST LIMIT 1",
@@ -155,6 +169,7 @@
   },
   {
     "question": "Which state has the highest total damage property usd in the events table?",
+    "paraphrase": "Which state suffered the most property damage from storm events?",
     "template": "group_sum",
     "describes": "the state whose rows of the events table add up to the highest damage property usd",
     "sql": "SELECT \"state\" FROM \"events\" WHERE \"state\" IS NOT NULL GROUP BY \"state\" ORDER BY sum(\"damage_property_usd\") DESC NULLS LAST LIMIT 1",
@@ -166,6 +181,7 @@
   },
   {
     "question": "What is the highest deaths direct in the events table?",
+    "paraphrase": "What is the largest number of direct deaths from a single storm event?",
     "template": "max",
     "describes": "the highest deaths direct in the events table",
     "sql": "SELECT max(\"deaths_direct\") FROM \"events\"",
@@ -177,6 +193,7 @@
   },
   {
     "question": "What is the sum of deaths direct over the whole events table?",
+    "paraphrase": "How many direct deaths did all the storm events cause together?",
     "template": "sum",
     "describes": "the total of deaths direct over every row of the events table",
     "sql": "SELECT sum(\"deaths_direct\") FROM \"events\"",
@@ -188,6 +205,7 @@
   },
   {
     "question": "What is the highest damage property usd in the events table?",
+    "paraphrase": "What is the most property damage, in dollars, that any single storm event caused?",
     "template": "max",
     "describes": "the highest damage property usd in the events table",
     "sql": "SELECT max(\"damage_property_usd\") FROM \"events\"",
@@ -199,12 +217,14 @@
   },
   {
     "question": "What is the sum of damage property usd over the whole events table?",
+    "paraphrase": "How much property damage, in dollars, did all the storm events cause together?",
     "template": "sum",
     "describes": "the total of damage property usd over every row of the events table",
     "sql": "SELECT sum(\"damage_property_usd\") FROM \"events\""
   },
   {
     "question": "Which event id in the events table has the highest damage property usd?",
+    "paraphrase": "Which storm event, by its id, caused the most property damage?",
     "template": "argmax",
     "describes": "the event id of the events row with the highest damage property usd",
     "sql": "SELECT \"event_id\" FROM \"events\" ORDER BY \"damage_property_usd\" DESC NULLS LAST LIMIT 1",
@@ -216,18 +236,21 @@
   },
   {
     "question": "What is the earliest value of begin date in the events table?",
+    "paraphrase": "On what date did the earliest storm event begin?",
     "template": "earliest",
     "describes": "the earliest begin date in the events table",
     "sql": "SELECT CAST(min(\"begin_date\") AS VARCHAR) FROM \"events\""
   },
   {
     "question": "What is the latest value of begin date in the events table?",
+    "paraphrase": "On what date did the most recent storm event begin?",
     "template": "latest",
     "describes": "the latest begin date in the events table",
     "sql": "SELECT CAST(max(\"begin_date\") AS VARCHAR) FROM \"events\""
   },
   {
     "question": "How many rows of the events table have a begin date in February 2024?",
+    "paraphrase": "How many storm events began in February 2024?",
     "template": "month",
     "describes": "the number of rows in the events table whose begin date falls in February 2024",
     "sql": "SELECT count(*) FROM \"events\" WHERE year(\"begin_date\") = 2024 AND month(\"begin_date\") = 2",
@@ -239,6 +262,7 @@
   },
   {
     "question": "How many rows does the fatalities table have?",
+    "paraphrase": "How many individual fatality records are there?",
     "template": "count",
     "describes": "the number of rows in the fatalities table",
     "sql": "SELECT count(*) FROM \"fatalities\"",
@@ -250,6 +274,7 @@
   },
   {
     "question": "How many different event id values does the fatalities table have?",
+    "paraphrase": "How many different storm events have at least one fatality record?",
     "template": "distinct",
     "describes": "the number of different values of event id in the fatalities table",
     "sql": "SELECT count(DISTINCT \"event_id\") FROM \"fatalities\"",
@@ -261,6 +286,7 @@
   },
   {
     "question": "How many rows of the fatalities table have \"EVT-0001\" as their event id?",
+    "paraphrase": "How many fatality records are there for event EVT-0001?",
     "template": "filter",
     "describes": "the number of rows in the fatalities table whose event id is EVT-0001",
     "sql": "SELECT count(*) FROM \"fatalities\" WHERE \"event_id\" = 'EVT-0001'",
@@ -272,6 +298,7 @@
   },
   {
     "question": "How many rows of the fatalities table have \"EVT-0003\" as their event id?",
+    "paraphrase": "How many fatality records are there for event EVT-0003?",
     "template": "filter",
     "describes": "the number of rows in the fatalities table whose event id is EVT-0003",
     "sql": "SELECT count(*) FROM \"fatalities\" WHERE \"event_id\" = 'EVT-0003'",
@@ -307,6 +334,7 @@
   },
   {
     "question": "How many different fatality type values does the fatalities table have?",
+    "paraphrase": "How many different fatality types are there?",
     "template": "distinct",
     "describes": "the number of different values of fatality type in the fatalities table",
     "sql": "SELECT count(DISTINCT \"fatality_type\") FROM \"fatalities\"",
@@ -318,6 +346,7 @@
   },
   {
     "question": "Which fatality type appears in the most rows of the fatalities table?",
+    "paraphrase": "Which fatality type is the most common?",
     "template": "top_group",
     "describes": "the fatality type that the most rows of the fatalities table have",
     "sql": "SELECT \"fatality_type\" FROM \"fatalities\" WHERE \"fatality_type\" IS NOT NULL GROUP BY \"fatality_type\" ORDER BY count(*) DESC LIMIT 1",
@@ -329,6 +358,7 @@
   },
   {
     "question": "How many rows of the fatalities table have \"D\" as their fatality type?",
+    "paraphrase": "How many fatality records have the type D?",
     "template": "filter",
     "describes": "the number of rows in the fatalities table whose fatality type is D",
     "sql": "SELECT count(*) FROM \"fatalities\" WHERE \"fatality_type\" = 'D'",
@@ -340,6 +370,7 @@
   },
   {
     "question": "How many rows of the fatalities table have \"I\" as their fatality type?",
+    "paraphrase": "How many fatality records have the type I?",
     "template": "filter",
     "describes": "the number of rows in the fatalities table whose fatality type is I",
     "sql": "SELECT count(*) FROM \"fatalities\" WHERE \"fatality_type\" = 'I'",
@@ -375,6 +406,7 @@
   },
   {
     "question": "What is the highest age in the fatalities table?",
+    "paraphrase": "How old was the oldest person among the fatality records?",
     "template": "max",
     "describes": "the highest age in the fatalities table",
     "sql": "SELECT max(\"age\") FROM \"fatalities\"",
@@ -398,6 +430,7 @@
   },
   {
     "question": "Which fatality id in the fatalities table has the highest age?",
+    "paraphrase": "Which fatality record, by its id, is for the oldest person?",
     "template": "argmax",
     "describes": "the fatality id of the fatalities row with the highest age",
     "sql": "SELECT \"fatality_id\" FROM \"fatalities\" ORDER BY \"age\" DESC NULLS LAST LIMIT 1",
@@ -409,6 +442,7 @@
   },
   {
     "question": "How many rows does the insurance_claims table have?",
+    "paraphrase": "How many insurance claims are there?",
     "template": "count",
     "describes": "the number of rows in the insurance_claims table",
     "sql": "SELECT count(*) FROM \"insurance_claims\"",
@@ -420,6 +454,7 @@
   },
   {
     "question": "How many different state values does the insurance_claims table have?",
+    "paraphrase": "How many different states do the insurance claims come from?",
     "template": "distinct",
     "describes": "the number of different values of state in the insurance_claims table",
     "sql": "SELECT count(DISTINCT \"state\") FROM \"insurance_claims\"",
@@ -431,6 +466,7 @@
   },
   {
     "question": "Which state appears in the most rows of the insurance_claims table?",
+    "paraphrase": "Which state has the most insurance claims?",
     "template": "top_group",
     "describes": "the state that the most rows of the insurance_claims table have",
     "sql": "SELECT \"state\" FROM \"insurance_claims\" WHERE \"state\" IS NOT NULL GROUP BY \"state\" ORDER BY count(*) DESC LIMIT 1",
@@ -442,6 +478,7 @@
   },
   {
     "question": "How many rows of the insurance_claims table have \"IOWA\" as their state?",
+    "paraphrase": "How many insurance claims are from Iowa?",
     "template": "filter",
     "describes": "the number of rows in the insurance_claims table whose state is IOWA",
     "sql": "SELECT count(*) FROM \"insurance_claims\" WHERE \"state\" = 'IOWA'",
@@ -453,6 +490,7 @@
   },
   {
     "question": "How many rows of the insurance_claims table have \"TEXAS\" as their state?",
+    "paraphrase": "How many insurance claims are from Texas?",
     "template": "filter",
     "describes": "the number of rows in the insurance_claims table whose state is TEXAS",
     "sql": "SELECT count(*) FROM \"insurance_claims\" WHERE \"state\" = 'TEXAS'",
@@ -464,18 +502,21 @@
   },
   {
     "question": "What is the earliest value of filed in the insurance_claims table?",
+    "paraphrase": "On what date was the earliest insurance claim filed?",
     "template": "earliest",
     "describes": "the earliest filed in the insurance_claims table",
     "sql": "SELECT CAST(min(\"filed\") AS VARCHAR) FROM \"insurance_claims\""
   },
   {
     "question": "What is the latest value of filed in the insurance_claims table?",
+    "paraphrase": "On what date was the most recent insurance claim filed?",
     "template": "latest",
     "describes": "the latest filed in the insurance_claims table",
     "sql": "SELECT CAST(max(\"filed\") AS VARCHAR) FROM \"insurance_claims\""
   },
   {
     "question": "How many rows does the offices table have?",
+    "paraphrase": "How many offices are listed?",
     "template": "count",
     "describes": "the number of rows in the offices table",
     "sql": "SELECT count(*) FROM \"offices\"",
@@ -487,6 +528,7 @@
   },
   {
     "question": "How many different office city values does the offices table have?",
+    "paraphrase": "How many different city names do the offices have?",
     "template": "distinct",
     "describes": "the number of different values of office city in the offices table",
     "sql": "SELECT count(DISTINCT \"office_city\") FROM \"offices\"",
@@ -498,6 +540,7 @@
   },
   {
     "question": "Which office city appears in the most rows of the offices table?",
+    "paraphrase": "Which city name is shared by the most offices?",
     "template": "top_group",
     "describes": "the office city that the most rows of the offices table have",
     "sql": "SELECT \"office_city\" FROM \"offices\" WHERE \"office_city\" IS NOT NULL GROUP BY \"office_city\" ORDER BY count(*) DESC LIMIT 1",
@@ -509,6 +552,7 @@
   },
   {
     "question": "How many rows of the offices table have \"Jackson\" as their office city?",
+    "paraphrase": "How many offices are in a city called Jackson?",
     "template": "filter",
     "describes": "the number of rows in the offices table whose office city is Jackson",
     "sql": "SELECT count(*) FROM \"offices\" WHERE \"office_city\" = 'Jackson'",
@@ -520,6 +564,7 @@
   },
   {
     "question": "How many rows of the offices table have \"Aberdeen\" as their office city?",
+    "paraphrase": "How many offices are in a city called Aberdeen?",
     "template": "filter",
     "describes": "the number of rows in the offices table whose office city is Aberdeen",
     "sql": "SELECT count(*) FROM \"offices\" WHERE \"office_city\" = 'Aberdeen'",
@@ -531,6 +576,7 @@
   },
   {
     "question": "How many different state values does the offices table have?",
+    "paraphrase": "How many different states have an office?",
     "template": "distinct",
     "describes": "the number of different values of state in the offices table",
     "sql": "SELECT count(DISTINCT \"state\") FROM \"offices\"",
@@ -542,6 +588,7 @@
   },
   {
     "question": "Which state appears in the most rows of the offices table?",
+    "paraphrase": "Which state has the most offices?",
     "template": "top_group",
     "describes": "the state that the most rows of the offices table have",
     "sql": "SELECT \"state\" FROM \"offices\" WHERE \"state\" IS NOT NULL GROUP BY \"state\" ORDER BY count(*) DESC LIMIT 1",
@@ -553,6 +600,7 @@
   },
   {
     "question": "How many rows of the offices table have \"TEXAS\" as their state?",
+    "paraphrase": "How many offices are in Texas?",
     "template": "filter",
     "describes": "the number of rows in the offices table whose state is TEXAS",
     "sql": "SELECT count(*) FROM \"offices\" WHERE \"state\" = 'TEXAS'",
@@ -564,6 +612,7 @@
   },
   {
     "question": "How many rows of the offices table have \"ARKANSAS\" as their state?",
+    "paraphrase": "How many offices are in Arkansas?",
     "template": "filter",
     "describes": "the number of rows in the offices table whose state is ARKANSAS",
     "sql": "SELECT count(*) FROM \"offices\" WHERE \"state\" = 'ARKANSAS'",
@@ -575,6 +624,7 @@
   },
   {
     "question": "How many rows does the states table have?",
+    "paraphrase": "How many states have their population on record?",
     "template": "count",
     "describes": "the number of rows in the states table",
     "sql": "SELECT count(*) FROM \"states\"",
@@ -586,18 +636,21 @@
   },
   {
     "question": "What is the highest population in the states table?",
+    "paraphrase": "What is the largest population of any state on record?",
     "template": "max",
     "describes": "the highest population in the states table",
     "sql": "SELECT max(\"population\") FROM \"states\""
   },
   {
     "question": "What is the sum of population over the whole states table?",
+    "paraphrase": "What is the combined population of all the states on record?",
     "template": "sum",
     "describes": "the total of population over every row of the states table",
     "sql": "SELECT sum(\"population\") FROM \"states\""
   },
   {
     "question": "Which name in the states table has the highest population?",
+    "paraphrase": "Which state on record has the largest population?",
     "template": "argmax",
     "describes": "the name of the states row with the highest population",
     "sql": "SELECT \"name\" FROM \"states\" ORDER BY \"population\" DESC NULLS LAST LIMIT 1",
@@ -609,12 +662,14 @@
   },
   {
     "question": "What is the population of the states row matched by the state of the events row with the highest damage property usd?",
+    "paraphrase": "What is the population of the state where the storm event with the most property damage happened?",
     "template": "join_lookup",
     "describes": "the population of the states row that the events row with the highest damage property usd refers to through state",
     "sql": "SELECT b.\"population\" FROM \"events\" AS a JOIN \"states\" AS b ON a.\"state\" = b.\"name\" ORDER BY a.\"damage_property_usd\" DESC NULLS LAST LIMIT 1"
   },
   {
     "question": "How many rows of the fatalities table have their event id matching a row of the events table whose event type is \"Tornado\"?",
+    "paraphrase": "How many fatality records belong to tornadoes?",
     "template": "join_count",
     "describes": "the number of rows in fatalities that refer, through event id, to a row of events whose event type is Tornado",
     "sql": "SELECT count(*) FROM \"fatalities\" AS a JOIN \"events\" AS b ON a.\"event_id\" = b.\"event_id\" WHERE b.\"event_type\" = 'Tornado'",
@@ -626,6 +681,7 @@
   },
   {
     "question": "Counting each row of the fatalities table under the event type of the events row its event id matches, which event type has the most rows?",
+    "paraphrase": "Which kind of storm event has the most fatality records?",
     "template": "join_top",
     "describes": "the event type, taken from events, that the most rows of fatalities refer to through event id",
     "sql": "SELECT b.\"event_type\" FROM \"fatalities\" AS a JOIN \"events\" AS b ON a.\"event_id\" = b.\"event_id\" WHERE b.\"event_type\" IS NOT NULL GROUP BY b.\"event_type\" ORDER BY count(*) DESC LIMIT 1",
@@ -637,6 +693,7 @@
   },
   {
     "question": "How many rows of the fatalities table have their event id matching a row of the events table whose state is \"TENNESSEE\"?",
+    "paraphrase": "How many fatality records belong to storm events in Tennessee?",
     "template": "join_count",
     "describes": "the number of rows in fatalities that refer, through event id, to a row of events whose state is TENNESSEE",
     "sql": "SELECT count(*) FROM \"fatalities\" AS a JOIN \"events\" AS b ON a.\"event_id\" = b.\"event_id\" WHERE b.\"state\" = 'TENNESSEE'",
@@ -648,6 +705,7 @@
   },
   {
     "question": "Counting each row of the fatalities table under the state of the events row its event id matches, which state has the most rows?",
+    "paraphrase": "Which state's storm events have the most fatality records?",
     "template": "join_top",
     "describes": "the state, taken from events, that the most rows of fatalities refer to through event id",
     "sql": "SELECT b.\"state\" FROM \"fatalities\" AS a JOIN \"events\" AS b ON a.\"event_id\" = b.\"event_id\" WHERE b.\"state\" IS NOT NULL GROUP BY b.\"state\" ORDER BY count(*) DESC LIMIT 1",
@@ -659,6 +717,7 @@
   },
   {
     "question": "What is the deaths direct of the events row matched by the event id of the fatalities row with the highest age?",
+    "paraphrase": "How many direct deaths were reported for the storm event in which the oldest person on record died?",
     "template": "join_lookup",
     "describes": "the deaths direct of the events row that the fatalities row with the highest age refers to through event id",
     "sql": "SELECT b.\"deaths_direct\" FROM \"fatalities\" AS a JOIN \"events\" AS b ON a.\"event_id\" = b.\"event_id\" ORDER BY a.\"age\" DESC NULLS LAST LIMIT 1",
