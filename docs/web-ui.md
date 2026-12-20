@@ -172,10 +172,10 @@ notifications while the page is hidden.
 ## Assets
 
 - `static/css/output.css` is built from `styles/input.css` with `make css-build`
-  (Tailwind v4.3.3 standalone, which scans `templates/` and `src/` for class names). It is
+  (Tailwind v4.3.5 standalone, which scans `templates/` and `src/` for class names). It is
   **committed**: rust-embed needs it at compile time and CI has no Tailwind. Rebuild and
   commit it whenever a template changes classes.
-- `static/js/htmx.min.js` (htmx 4.0.0) and `static/js/echarts.min.js` (ECharts 6.1.0) are
+- `static/js/htmx.min.js` (htmx 4.0.2) and `static/js/echarts.min.js` (ECharts 6.1.0) are
   vendored so the binary works air-gapped.
 - `static/js/redoc.standalone.js` (Redoc 2.5.4, MIT, the npm package's
   `bundles/redoc.standalone.js`, with its `redoc.standalone.js.LICENSE.txt` beside it) is
