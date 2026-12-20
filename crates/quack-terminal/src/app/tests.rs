@@ -16,10 +16,10 @@ use quack_core::engine::Holder;
 use quack_core::ids::{ChunkId, DocumentId};
 use ratatui::backend::{Backend, ClearType, WindowSize};
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Position as Position2, Size};
-use tokio::sync::watch;
 use ratatui::layout::Rect;
+use ratatui::layout::{Position as Position2, Size};
 use ratatui::widgets::Widget;
+use tokio::sync::watch;
 
 #[expect(clippy::panic, reason = "test failure path")]
 fn fail(msg: &str) -> ! {
