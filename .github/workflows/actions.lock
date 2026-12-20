@@ -14,7 +14,7 @@ workflows:
     '.github/workflows/eval.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'ai-action/setup-ollama@v2.1.24'
+        - 'ai-action/setup-ollama@v2.1.27'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/fuzz.yml':
         - 'actions/checkout@v7.0.1'
@@ -37,7 +37,7 @@ workflows:
         - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
-        - 'skeeto/aas-sign@v1.2.1'
+        - 'skeeto/aas-sign@v1.2.2'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
@@ -66,9 +66,9 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
-    'ai-action/setup-ollama@v2.1.24':
-        ref: 'v2.1.24'
-        commit: 'sha1-1dba75d3eaeff2001aa51bbb2b88ef1154499b7e'
+    'ai-action/setup-ollama@v2.1.27':
+        ref: 'v2.1.27'
+        commit: 'sha1-1ad07a5f1e0a7b85e23443e7c88c641481623286'
         owner_id: 199858026
         repo_id: 935740819
     'docker/bake-action@v7.5.0':
@@ -106,9 +106,9 @@ dependencies:
         commit: 'sha1-a9a95522b26fe6403f7bb24031f21fb573d0f5ff'
         owner_id: 24392180
         repo_id: 377964066
-    'skeeto/aas-sign@v1.2.1':
-        ref: 'v1.2.1'
-        commit: 'sha1-787f9e9b861e6e86e3667b33ea6bc1c021b151d9'
+    'skeeto/aas-sign@v1.2.2':
+        ref: 'v1.2.2'
+        commit: 'sha1-6a29dae5a1ecde8c66f29c09edfdc10a4bac0d2f'
         owner_id: 29988
         repo_id: 1213024231
     'swatinem/rust-cache@v2.9.3':
