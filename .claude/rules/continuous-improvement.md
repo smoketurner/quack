@@ -94,3 +94,14 @@ listed under "Where to read more" in `CLAUDE.md`. Read them before changing the 
 - Tests use in-memory databases where possible.
 - DuckDB workspace isolation is verified by creating tables in one workspace and confirming
   they don't appear in another.
+- Tests wait on a signal, never on a clock. A job's end is `JobQueue::wait`; what jobs leave
+  behind (lane slots given back, `when_ended` records run) is `JobQueue::settled`; a row some
+  background work writes is `ControlPlane::audited` (access rows) or `AuditLog::recorded`
+  (detail rows), which the server tests' `Changes::until` combines with the job broadcast;
+  a test's own fake says what it saw through a channel or a `Notify`; and a waiter takes its
+  place in a line at its first poll, so a test that needs an order polls each one once. A
+  loop that sleeps and looks again is a review finding. The sleeps that remain either give
+  something that must *not* happen the time to happen (a closure running on a lent
+  connection, a second holder of a file lock), stand in for a slow peer, or sit where the
+  thing waited on has no signal (a statement running inside `DuckDB`, a request blocked on
+  SQLite's lock, MCP's `tasks/get`, which is polling by protocol).

@@ -214,7 +214,9 @@ requests), then closes the workspaces so each writer checkpoints. `quack serve` 
 SIGTERM or Ctrl-C under `[server].shutdown_grace_seconds` (20), handing it the HTTP drain,
 which also drops the MCP transports (`AppState::close`), as its drain (`quack_server::Server`:
 `start` over an engine and a bound address, `run` until the engine stops; `serve` wraps them
-with the banner and the signal). There is no job pool:
+with the banner and the signal). `JobQueue::settled` resolves once the
+queue is idle (nothing queued or running, no lane slot held, every `when_ended` record run),
+which is what a test awaits before looking at what a job left behind. There is no job pool:
 resources are limited where they are used. Every rig HTTP client sends through
 `llm::LimitedHttp` (rig's reqwest transport over one process-wide connection pool, plus the provider's `headers`), which holds
 one permit of the process-wide gate for the provider and the model named in the request body (`[providers.NAME].max_concurrent_requests` each, 1

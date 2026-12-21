@@ -181,26 +181,49 @@ async fn finished(queue: &JobQueue, id: JobId) -> JobInfo {
         .unwrap_or_else(|| fail("job forgotten"))
 }
 
-/// Whether every lane is forgotten within a few seconds. A job reads as
-/// finished just before it releases its lane slot (so the next job in the
-/// lane cannot start first), and on a multi-threaded runtime the release
-/// can land a moment after `finished` returns.
+/// Whether the queue comes to rest with every lane forgotten. A job reads
+/// as finished just before it releases its lane slot (so the next job in
+/// the lane cannot start first), and on a multi-threaded runtime the
+/// release can land a moment after `finished` returns.
 async fn lanes_drained(queue: &JobQueue) -> bool {
-    let empty = || {
-        queue
-            .inner
-            .lanes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
-    };
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !empty() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
+    settled(queue).await && queue.inner.lanes().is_empty()
+}
+
+/// Whether the queue comes to rest: its jobs ended, their lane slots given
+/// back, and their `when_ended` records run.
+async fn settled(queue: &JobQueue) -> bool {
+    tokio::time::timeout(Duration::from_secs(30), queue.settled())
+        .await
+        .is_ok()
+}
+
+/// Wait until `seen` holds, looking again at each change the queue
+/// broadcasts.
+async fn until(queue: &JobQueue, what: &str, seen: impl Fn(&JobQueue) -> bool) {
+    let mut events = queue.subscribe();
+    let waited = async {
+        while !seen(queue) {
+            if events.recv().await == Err(broadcast::error::RecvError::Closed) {
+                fail(what);
+            }
         }
+    };
+    if tokio::time::timeout(Duration::from_secs(30), waited)
+        .await
+        .is_err()
+    {
+        fail(what);
+    }
+}
+
+/// Wait until the job is running.
+async fn started(queue: &JobQueue, id: JobId) {
+    until(queue, "the job never started", |queue| {
+        queue
+            .get(id)
+            .is_some_and(|job| job.state == JobState::Running)
     })
-    .await
-    .is_ok()
+    .await;
 }
 
 #[tokio::test]
@@ -346,7 +369,7 @@ async fn a_serial_lane_runs_in_order_and_other_work_is_not_held_up() {
     // A lane two wide runs two at once and queues the third; work
     // outside any lane is never held up by it.
     let wide = JobQueue::new(10);
-    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
     let mut held = Vec::new();
     for n in 0..3 {
         let gate = Arc::clone(&gate);
@@ -357,7 +380,9 @@ async fn a_serial_lane_runs_in_order_and_other_work_is_not_held_up() {
                     2,
                 )),
                 move |_| async move {
-                    gate.notified().await;
+                    if let Ok(permit) = gate.acquire().await {
+                        permit.forget();
+                    }
                     Ok(String::new())
                 },
             )
@@ -370,17 +395,17 @@ async fn a_serial_lane_runs_in_order_and_other_work_is_not_held_up() {
         })
         .id;
     assert_eq!(finished(&wide, free).await.state, JobState::Succeeded);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    until(&wide, "the lane never ran two at once", |wide| {
+        wide.counts(None).running == 2
+    })
+    .await;
     let counts = wide.counts(None);
     assert_eq!((counts.running, counts.queued), (2, 1));
     assert_eq!(
         wide.lane_active(&LaneKey::Workspace(JobKind::Ingest, WorkspaceId::from("w"))),
         3
     );
-    for _ in 0..3 {
-        gate.notify_one();
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    gate.add_permits(3);
     for id in held {
         assert_eq!(finished(&wide, id).await.state, JobState::Succeeded);
     }
@@ -444,7 +469,7 @@ async fn cancel_stops_queued_and_running_jobs_and_panics_fail() {
             |_| async { Ok(String::from("ran")) },
         )
         .id;
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    started(&queue, running).await;
     assert!(queue.cancel(queued));
     let queued = finished(&queue, queued).await;
     assert_eq!(queued.state, JobState::Cancelled);
@@ -693,16 +718,8 @@ async fn when_ended_runs_record_exactly_once_per_job_under_eviction() {
         );
     }
     let want = usize::try_from(n).unwrap_or(usize::MAX);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if called.load(Ordering::SeqCst) == want {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| fail("not all when_ended records ran"));
+    assert!(settled(&queue).await, "not all when_ended records ran");
+    assert_eq!(called.load(Ordering::SeqCst), want);
     assert_eq!(
         called.load(Ordering::SeqCst),
         want,
@@ -794,7 +811,7 @@ async fn when_ended_does_not_run_or_hang_after_the_job_was_evicted() {
         Ok(Err(_)) => fail("when_ended task panicked"),
         Err(_) => fail("when_ended hung for an evicted job"),
     }
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(settled(&queue_for_check).await);
     assert!(
         !called.load(Ordering::SeqCst),
         "record must not run for an already-evicted job with no snapshot"
@@ -871,13 +888,7 @@ async fn when_ended_runs_for_every_job_under_concurrent_finishes() {
             called_for_record.fetch_add(1, Ordering::SeqCst);
         });
     }
-    let all_ran = tokio::time::timeout(Duration::from_secs(10), async {
-        while called.load(Ordering::SeqCst) < n {
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    })
-    .await
-    .is_ok();
+    let all_ran = settled(&queue).await && called.load(Ordering::SeqCst) == n;
     let stranded = queue.inner.registry().ended_waiters.len();
     assert!(
         all_ran,
@@ -908,13 +919,7 @@ async fn when_ended_runs_every_registration_on_one_job() {
     }
     gate.notify_one();
     finished(&queue, id).await;
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while called.load(Ordering::SeqCst) < 2 {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| fail("not every registration ran"));
+    assert!(settled(&queue).await, "not every registration ran");
     assert_eq!(called.load(Ordering::SeqCst), 2);
     assert!(queue.inner.registry().ended_waiters.is_empty());
 }
@@ -979,13 +984,14 @@ async fn shutdown_cancels_queued_jobs_unrun_and_waits_for_their_records() {
     for id in &queued {
         let recorded = Arc::clone(&recorded);
         queue.when_ended(*id, move |ended| async move {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            // Not done at its first poll, so a shutdown has to wait for it.
+            tokio::task::yield_now().await;
             if ended.never_started() {
                 recorded.fetch_add(1, Ordering::SeqCst);
             }
         });
     }
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    started(&queue, running).await;
     assert_eq!(queue.counts(None).running, 1);
 
     let left = queue.shutdown(Duration::from_secs(5)).await;
@@ -1048,7 +1054,7 @@ async fn shutdown_reports_the_jobs_still_active_when_its_grace_runs_out() {
             Ok(String::from("finished anyway"))
         })
         .id;
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    started(&queue, deaf).await;
     let left = queue.shutdown(Duration::from_millis(50)).await;
     assert_eq!(left.len(), 1, "{left:?}");
     assert!(

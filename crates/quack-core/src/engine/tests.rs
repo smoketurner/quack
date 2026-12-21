@@ -9,6 +9,14 @@ use crate::error::Error;
 use crate::ids::WorkspaceId;
 use crate::jobs::{JobKind, JobSpec, JobState};
 
+/// Work that takes several turns of the runtime to finish, so whatever
+/// awaits it has to wait.
+async fn later() {
+    for _ in 0..16 {
+        tokio::task::yield_now().await;
+    }
+}
+
 fn config_in(dir: &Path) -> Config {
     let mut config = Config::default();
     config.general.data_dir = dir.join("data");
@@ -234,7 +242,7 @@ async fn shutdown_runs_the_drains_ends_the_jobs_and_closes() {
     let job = engine.jobs.submit(
         JobSpec::new(JobKind::Ingest, "slow.md").workspace(id.clone()),
         |_| async {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            later().await;
             Ok(String::from("done"))
         },
     );
@@ -279,7 +287,7 @@ async fn shutdown_runs_a_drain_whole_under_a_zero_grace() {
     let drain: Drain = {
         let drained = Arc::clone(&drained);
         Box::pin(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            later().await;
             drained.store(true, Ordering::SeqCst);
         })
     };

@@ -4240,9 +4240,10 @@ async fn sqlite_import_errors_are_specific_and_duplicates_are_refused() {
 }
 
 /// Answers every batch only after `delay`, so a cancel can land while a
-/// request is in flight.
+/// request is in flight, and says when one is.
 struct SlowModel {
     delay: std::time::Duration,
+    in_flight: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl EmbeddingModel for SlowModel {
@@ -4251,7 +4252,9 @@ impl EmbeddingModel for SlowModel {
         texts: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Embedding>, ProviderError>> + Send {
         let delay = self.delay;
+        let in_flight = std::sync::Arc::clone(&self.in_flight);
         async move {
+            in_flight.notify_one();
             tokio::time::sleep(delay).await;
             Ok(texts
                 .into_iter()
@@ -4271,13 +4274,15 @@ async fn a_cancelled_ingest_stops_mid_embedding_and_leaves_no_chunks() {
     let workspace_id = "ws-cancel";
     let db = WorkspaceDb::open(&config, workspace_id).unwrap();
     let writer = writer_of(&db);
+    let in_flight = std::sync::Arc::new(tokio::sync::Notify::new());
     let model = embedder(SlowModel {
         delay: std::time::Duration::from_secs(60),
+        in_flight: std::sync::Arc::clone(&in_flight),
     });
     let cancel = CancellationToken::new();
     let trigger = cancel.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        in_flight.notified().await;
         trigger.cancel();
     });
     let started = std::time::Instant::now();
