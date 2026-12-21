@@ -2966,7 +2966,11 @@ answers at once and a client that resets its idle timer on progress (Claude Code
 long as the turn takes. A client that declares the MCP tasks extension
 (`io.modelcontextprotocol/tasks`, SEP-2663; the server advertises it) gets a task back at
 once instead: the turn runs on, its status line carries the same reports, `tasks/get` returns
-the answer when it is done, and `tasks/cancel` cancels the turn as a closed connection does.
+the answer when it is done, one `notifications/tasks` carrying that same answer (or the error, or
+`cancelled`) goes to the client as the turn ends, so a client that listens need not poll (sent on
+the connection directly and best effort, since rmcp cannot yet route it through
+`subscriptions/listen`; a client that ignores it still has `tasks/get`), and `tasks/cancel`
+cancels the turn as a closed connection does.
 Nothing on the client needs a longer timeout. `sql`
 answers in text with the table `run_sql` gives the agent (typed headers, values and rows
 bounded, a trailer saying what was cut) and in structured content with every kept row in

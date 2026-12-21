@@ -65,14 +65,15 @@ use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
-    CreateTaskResult, Extensions, GetTaskParams, GetTaskResult, Implementation,
-    ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams,
+    CreateTaskResult, DetailedTask, Extensions, GetTaskParams, GetTaskResult, Implementation,
+    JsonObject, ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams,
     ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig, UpdateTaskParams,
+    ResourceContents, ResourceTemplate, ServerCapabilities, ServerConfig, ServerNotification,
+    TaskPayload, TaskStatusNotification, TaskStatusNotificationParams, UpdateTaskParams,
 };
 use rmcp::model::{ProgressNotificationParam, ProgressToken};
 use rmcp::service::{Peer, RequestContext};
-use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions};
+use rmcp::task_manager::{TaskContext, TaskExit, TaskManager, TaskOptions, current_timestamp};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, tool, tool_handler, tool_router};
@@ -188,7 +189,7 @@ pub struct ClassifyToolArgs {
 }
 
 /// Where a long call reports: `notifications/progress` to a client that
-/// sent a progress token, and the status line of a task a client polls
+/// sent a progress token, and the status line of a task a client reads
 /// with `tasks/get`. The first notification goes out before any work, so
 /// the HTTP transport, which holds the response until the handler's
 /// first message, answers at once and a client's timer to the first byte
@@ -814,7 +815,9 @@ impl McpServer {
     /// `query` as a task (SEP-2663), for a client that declared the tasks
     /// extension: the call answers at once with the task, the turn runs
     /// on, its status line carries the same reports a progress token
-    /// would, and `tasks/get` returns the answer when it is done.
+    /// would, and `tasks/get` returns the answer when it is done. The
+    /// client is also told when it is done (`notifications/tasks`, see
+    /// `announce_end`), so it need not ask again and again.
     /// `tasks/cancel` cancels the turn the way a closed connection does.
     fn query_as_task(
         &self,
@@ -828,6 +831,7 @@ impl McpServer {
         let caller = self.caller(&context.extensions)?;
         let client = client_name(&context.peer);
         let server = self.clone();
+        let peer = context.peer.clone();
         let task = self.tasks.spawn(
             TaskOptions::new().with_status_message(TURN_STARTING),
             move |task| {
@@ -848,14 +852,59 @@ impl McpServer {
                         server.as_caller(&caller, server.ask(args, &caller, requester, cancel));
                     let result = Box::pin(turn).await;
                     watch.abort();
-                    if task.is_cancel_requested() {
-                        return Err(TaskExit::Cancelled);
-                    }
-                    result.map_err(TaskExit::Error)
+                    let ended = if task.is_cancel_requested() {
+                        Err(TaskExit::Cancelled)
+                    } else {
+                        result.map_err(TaskExit::Error)
+                    };
+                    server.announce_end(&peer, task.task_id(), &ended).await;
+                    ended
                 })
             },
         );
         Ok(CallToolResponse::Task(CreateTaskResult::new(task)))
+    }
+
+    /// Tell the client its task ended: one `notifications/tasks` carrying
+    /// what `tasks/get` answers from then on (the task with its result, its
+    /// error, or `cancelled`). It is sent as the turn's last act, just
+    /// before rmcp's `TaskManager` records the same end, so the payload is
+    /// built here from the turn's own result. Best effort: a client that
+    /// is gone, or a transport with no stream open to carry it, still has
+    /// `tasks/get`.
+    async fn announce_end(
+        &self,
+        peer: &Peer<RoleServer>,
+        task_id: &str,
+        ended: &Result<CallToolResult, TaskExit>,
+    ) {
+        let Ok(current) = self.tasks.get_task(task_id) else {
+            return;
+        };
+        let object = |value: Result<serde_json::Value, serde_json::Error>| match value {
+            Ok(serde_json::Value::Object(map)) => map,
+            _ => JsonObject::new(),
+        };
+        let payload = match ended {
+            Ok(result) => TaskPayload::Completed {
+                result: object(serde_json::to_value(result)),
+            },
+            Err(TaskExit::Cancelled) => TaskPayload::Cancelled,
+            Err(TaskExit::Error(error)) => TaskPayload::Failed {
+                error: object(serde_json::to_value(error)),
+            },
+        };
+        let mut task = current.task;
+        task.last_updated_at = current_timestamp();
+        let notification = TaskStatusNotification::new(TaskStatusNotificationParams::new(
+            DetailedTask::new(task, payload),
+        ));
+        if let Err(e) = peer
+            .send_notification(ServerNotification::TaskStatusNotification(notification))
+            .await
+        {
+            tracing::debug!(error = %e, "could not send a task status notification");
+        }
     }
 
     /// `query`, as its caller: its model requests reach an on-behalf-of

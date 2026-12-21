@@ -573,7 +573,8 @@ The MCP server (`crates/quack-mcp`, `rmcp`; `McpServer` over `McpSetup`, served 
 that sent a token, the first one before any work so the HTTP transport, which holds its
 response until the handler's first message, answers at once; and a task's status line), and
 for a client that declares the tasks extension `query` answers with a task (rmcp's
-`TaskManager` on the server, `tasks/get` for the answer, `tasks/cancel` cancels the turn);
+`TaskManager` on the server, `tasks/get` for the answer, one `notifications/tasks` carrying it
+when the turn ends, `tasks/cancel` cancels the turn);
 `quack mcp` serves it on stdio (unaudited, like the CLI; or relays to the holder's socket), and `quack-server`'s `mcp_http.rs` serves it
 at `/mcp/v1/{workspace}` behind `Access::resolve`, one transport per workspace, user, and write
 permission, each request carrying an `McpCaller` (core's `storage::audit::Recorder`, both audit

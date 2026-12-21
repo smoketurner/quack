@@ -104,4 +104,4 @@ listed under "Where to read more" in `CLAUDE.md`. Read them before changing the 
   something that must *not* happen the time to happen (a closure running on a lent
   connection, a second holder of a file lock), stand in for a slow peer, or sit where the
   thing waited on has no signal (a statement running inside `DuckDB`, a request blocked on
-  SQLite's lock, MCP's `tasks/get`, which is polling by protocol).
+  SQLite's lock).
