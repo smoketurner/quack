@@ -1,6 +1,6 @@
 //! The knowledge graph over REST: search and path (read), status, extract
 //! (202, background, cost in the response), revalidate with its preview,
-//! review, and the merge queue. Design doc 6.4 and 11.2.
+//! review, and the merge queue (with the decision model's opinion of it). Design doc 6.4 and 11.2.
 
 use std::sync::Arc;
 
@@ -12,6 +12,7 @@ use quack_core::config::GraphConfig;
 use quack_core::extraction::{Extract, ExtractionRun};
 use quack_core::graph::export::{Destination, GraphExport, GraphFormat, ProvisionalExport};
 use quack_core::graph::extract::ChunkPlan;
+use quack_core::graph::judge::{self, Judging};
 use quack_core::graph::resolve::{MergeDecision, MergeProposal, ResolutionSummary};
 use quack_core::graph::store::{
     Asserted, Assertion, Keep, NewEdge, NewNode, NodeEdit, Revalidation,
@@ -629,6 +630,38 @@ pub(crate) async fn merges(
     Ok(Json(MergeList { merges: pending }))
 }
 
+/// What asking the decision model did, and the queue as it now sorts.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct JudgedMerges {
+    #[serde(flatten)]
+    pub judging: Judging,
+    /// The decision model that was asked.
+    pub model: String,
+    pub merges: Vec<MergeProposal>,
+}
+
+/// Ask the decision model whether each pending merge proposal names one
+/// entity.
+///
+/// Records the probability on every proposal the model has not judged
+/// (`same_entity`), which the queue then sorts by. It is advice: nothing is
+/// merged or kept apart. 400 `no_decision_model` without `[decision].model`.
+#[utoipa::path(
+    post,
+    path = "/workspaces/{id}/graph/merges/judge",
+    tag = "graph",
+    params(WorkspaceId),
+    responses((status = 200, description = "What was judged, and the pending merges", body = JudgedMerges)),
+)]
+pub(crate) async fn judge_merges(
+    State(app): State<App>,
+    identity: Identity,
+    Path(id): Path<WorkspaceId>,
+) -> ApiResult<Json<JudgedMerges>> {
+    let access = Access::resolve(&app, identity, &id, Need::WRITE).await?;
+    Ok(Json(access.judge_merges(&app).await?))
+}
+
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct DecideMerge {
     /// `accept` or `reject`; anything else is refused while the body is read.
@@ -693,6 +726,30 @@ impl Access {
                 graph_store::status(db)
             })
             .await
+        })
+        .await
+    }
+
+    /// Put the pending merge proposals to the decision model; the API and
+    /// the graph page share it.
+    pub(crate) async fn judge_merges(&self, app: &App) -> ApiResult<JudgedMerges> {
+        let audit = Audit::of(AuditAction::GraphMerge).detail(serde_json::json!({ "judge": true }));
+        self.audited_with(app, audit, async |audit| {
+            let id = &self.membership.workspace.id;
+            let model = self.decision_model(app).await?;
+            let db = app.workspace(id).await?.writer;
+            let judging = judge::judge_pending(&db, &model, RunControl::unobserved()).await?;
+            audit.set_detail(serde_json::json!({
+                "judge": true,
+                "model": model.label(),
+                "judged": judging.judged,
+                "unfit": judging.unfit,
+            }));
+            Ok(JudgedMerges {
+                judging,
+                model: model.label().to_owned(),
+                merges: app.read(id, resolve::pending).await?,
+            })
         })
         .await
     }

@@ -279,7 +279,7 @@ fn free_text_parses_and_missing_arguments_are_refused() {
     assert!(matches!(
         SlashCommand::parse("/graph merges"),
         Ok(SlashCommand::Graph {
-            action: Some(GraphAction::Merges),
+            action: Some(GraphAction::Merges { judge: false, .. }),
             walk: None,
         })
     ));

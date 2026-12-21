@@ -12,6 +12,7 @@
 pub mod export;
 pub mod extract;
 pub mod follow_up;
+pub mod judge;
 pub mod query;
 pub mod resolve;
 pub mod store;
@@ -818,7 +819,9 @@ pub fn ddl(dimension: Dimension) -> String {
             decided_by TEXT,
             decided_at TIMESTAMP,
             UNIQUE (keep_node_id, drop_node_id)
-        );"
+        );
+        ALTER TABLE _quack_graph_merges ADD COLUMN IF NOT EXISTS same_entity DOUBLE;
+        ALTER TABLE _quack_graph_merges ADD COLUMN IF NOT EXISTS judged_by TEXT;"
     )
 }
 

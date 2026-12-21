@@ -1839,8 +1839,19 @@ finish and record their end even when the turn is cancelled or the MCP client le
 server audits each at its end under the run id; `quack -p` and `quack mcp` keep a queue of
 their own and wait for it before they exit.
 
-The decision model is also meant to check citations, tag documents, screen chunks before
-graph extraction, and accept graph merges; none of that is built.
+The decision model also gives an opinion of the graph's merge review queue (`graph::judge`,
+issue #709): `quack graph merges --judge`, `POST .../graph/merges/judge`, and the graph page's
+"Ask the decision model" button ask it one true-or-false question per pending proposal it has
+not judged, "do these two entries name the same real-world entity", over each entry's label,
+class, and properties, and record the probability on the proposal (`same_entity`, with the
+model as `judged_by`). The queue then lists the judged proposals first, likeliest first, and
+shows the probability beside the embedding distance. It is advice: a person still accepts or
+rejects every proposal, and nothing merges because of a probability. It runs only when asked
+for; resolution after an extraction asks nothing.
+
+The decision model is also meant to check citations (#706), tag documents (#707), and screen
+chunks before graph extraction (#708); none of that is built, and neither is accepting a merge
+on the model's word.
 
 ---
 
@@ -3130,7 +3141,7 @@ quack docs [--format json] [--all] [--pin ID | --unpin ID | --delete ID | --tag 
 quack embeddings refresh [-w NAME] [-y]
 quack graph search ENTITY [--hops N] [--relation R] [--class C] | search --class C
             | path FROM TO [--max-hops N] | status | extract [--source all|tables|documents]
-            [--sample N] [--reset [--all]] [-y] | revalidate [-y] | review | merges | merge ID.. | reject ID..
+            [--sample N] [--reset [--all]] [-y] | revalidate [-y] | review | merges [--judge] [--format json] | merge ID.. | reject ID..
             | add node LABEL --class C [--property K=V].. [--note T] | add edge FROM RELATION TO [--note T]
             | set NODE [--label L] [--to-class C] [--property K=V].. [--unset K].. [--note T]
             | delete node NODE [--class C] | delete edge ID
