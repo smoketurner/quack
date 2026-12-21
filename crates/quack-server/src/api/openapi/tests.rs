@@ -413,7 +413,7 @@ async fn the_document_and_its_page_are_served_to_anyone() {
             .unwrap_or_else(|e| fail(&e.to_string()));
         let text = String::from_utf8_lossy(&body);
         if path == PAGE_PATH {
-            assert!(text.contains("/static/js/redoc.standalone.js"), "{text}");
+            assert!(text.contains("/static/js/api-docs.js"), "{text}");
             assert!(text.contains(DOCUMENT_PATH), "{text}");
         } else {
             assert!(text.contains("\"openapi\":\"3.1.0\""));
@@ -425,12 +425,15 @@ async fn the_document_and_its_page_are_served_to_anyone() {
         .await
         .unwrap_or_else(|e| fail(&e.to_string()));
     assert!(page.rows.is_empty(), "{:?}", page.rows);
-    let Ok(viewer) = router
-        .oneshot(
-            Request::get("/static/js/redoc.standalone.js")
-                .body(Body::empty())
-                .unwrap_or_else(|e| fail(&e.to_string())),
-        )
-        .await;
-    assert_eq!(viewer.status(), StatusCode::OK);
+    for script in ["/static/js/api-docs.js", "/static/js/redoc.standalone.js"] {
+        let Ok(viewer) = router
+            .clone()
+            .oneshot(
+                Request::get(script)
+                    .body(Body::empty())
+                    .unwrap_or_else(|e| fail(&e.to_string())),
+            )
+            .await;
+        assert_eq!(viewer.status(), StatusCode::OK, "{script}");
+    }
 }
