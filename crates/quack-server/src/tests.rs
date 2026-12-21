@@ -12381,13 +12381,17 @@ async fn the_decision_model_judges_pending_merges_when_asked_and_merges_nothing(
             ..AuditFilter::default()
         })
         .await;
-    let mut outcomes: Vec<&str> = rows.iter().map(|r| r.entry.outcome.as_str()).collect();
-    outcomes.sort_unstable();
-    assert_eq!(
-        outcomes,
-        ["allowed", "denied"],
-        "the refusal and the judging are both on the access log"
-    );
+    let outcomes: Vec<&str> = rows.iter().map(|r| r.entry.outcome.as_str()).collect();
+    assert_eq!(outcomes, ["allowed"], "the judging is on the access log");
+    // A refusal at the door is recorded as the open it refused, like every
+    // other route's.
+    let denied =
+        l.h.audit(AuditFilter {
+            outcome: Some(Outcome::Denied),
+            ..AuditFilter::default()
+        })
+        .await;
+    assert_eq!(denied.len(), 1, "the viewer's refusal is on the access log");
 
     // The page shows the probability and offers the button to an owner.
     let owner = web_session(&l.h, "owner").await;
