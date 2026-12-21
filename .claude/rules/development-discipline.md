@@ -1,6 +1,7 @@
 # Development Discipline
 
-How agents carry out work in this repo. Read by `rust-team`, `rust-code-reviewer`,
+How agents carry out work in this repo, including how they keep a build within the disk
+they have. Read by `rust-team`, `rust-code-reviewer`,
 and `/rust-agents:solve-issue` before design, implementation, or review. These
 complement [`code-standards.md`](code-standards.md): that file covers *what* the code
 must be, this one covers *how* the work is done.
@@ -60,3 +61,42 @@ must be, this one covers *how* the work is done.
 12. **Stand down before reassigning.** Never let two writers share a working tree: send
     an explicit stand-down, snapshot the diff to a patch file, and only then hand the
     work to a replacement.
+
+## Disk space
+
+A build of this workspace is large because every test binary, example, and bench links
+DuckDB statically with debug info. Measured on a dev-profile tree: each test binary or
+example is 2.5 to 2.9 GB, a `libduckdb-sys` build is about 8 GB while it compiles (half of
+it object files that are dead weight once `libduckdb.a` exists), and testing five crates in
+one `cargo test` wrote about 20 GB. A cloud session has a fixed writable allowance (about
+70 GB), and a full disk loses tool output and corrupts whatever was being written.
+
+13. **Read `Avail`, before and after.** Run `df -h /` before any command that compiles
+    (a first build, a new profile, tests of a crate not yet tested this session) and after
+    it. `Size` and `Use%` describe the volume, not the allowance; only `Avail` counts. Under
+    15 GB free, clean first (rule 16), then build.
+14. **Build the least that proves the change.** Test one crate per command and name the
+    targets: `cargo test -p <crate> --lib`, `--test <name>`, or a name filter. A bare
+    `cargo test -p <crate>` also builds every example (`dump_prompt` alone is 2.5 GB), and
+    `-p a -p b -p c` in one command builds all their binaries before running any. The
+    whole-workspace run belongs to CI; run it locally only when asked and with 30 GB free.
+15. **One target directory, one profile at a time.** A second checkout or worktree gets a
+    second `target/` and a second DuckDB build: point it at the first with
+    `CARGO_TARGET_DIR` or do the work in one tree. A release or bench build is a full second
+    tree under `target/release`; delete it as soon as its numbers are read. Do not start a
+    build in one profile while another profile is compiling.
+16. **Clean by target, in this order, never wholesale.** `cargo clean` costs a quarter of
+    an hour of DuckDB and AWS-LC rebuilds, so free space from the cheapest thing first:
+    `target/release` after a bench; `*.o` under `target/debug/build/libduckdb-sys/*/out`
+    where `libduckdb.a` exists; hash directories under `target/debug/build/<crate>/` older
+    than that crate's newest; test binaries of crates already tested this session. Delete
+    only under `target/` (and the scratchpad), only while no `cargo` or `rustc` process is
+    running, and with absolute paths in a command that does not `cd`.
+17. **When the disk is full, stop before you free.** Stop your own builds first (by process
+    or task id; they are still writing), then free space, then confirm with `df` and re-run.
+    Deletes succeed on a full disk and the space is usable at once, so it is recoverable:
+    do not ask for a new session until cleaning has failed. Treat the output of any command
+    that ran while the disk was full as lost, and anything it wrote as suspect.
+18. **Logs and scratch files share the volume.** Redirected build logs, downloaded
+    archives, and eval caches (`target/eval-cache`) count against the same allowance; remove
+    them when they have been read.
