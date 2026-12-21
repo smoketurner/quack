@@ -136,6 +136,70 @@ fn retrieval(c: &mut Criterion) {
                 assert_eq!(hits.len(), TOP_K as usize);
             });
         });
+        // SCRATCH (issue #611): the vector leg as a NEAREST join.
+        let nearest_sql = format!(
+            "SELECT c.id, c.content, c.document_id, c.chunk_index, c.filename, c.heading, c.page, \
+                    1.0 / (1.0 + array_cosine_distance(c.embedding, q.v)) AS score, \
+                    CAST(c.ingested_at AS VARCHAR), c.kind, c.locator \
+             FROM (SELECT ?::{ty} AS v) q \
+             JOIN (SELECT c.id, c.content, c.document_id, c.chunk_index, d.filename, c.heading, \
+                          c.page, d.ingested_at, c.kind, c.locator, c.embedding \
+                   FROM _quack_chunks c JOIN _quack_documents d ON d.id = c.document_id \
+                   WHERE c.embedding IS NOT NULL AND c.embedding_profile IS NOT DISTINCT FROM ? \
+                     AND d.status = ?) c \
+               EXACT NEAREST {TOP_K} BY DISTANCE array_cosine_distance(c.embedding, q.v)",
+            ty = db.vector_type()
+        );
+        let scan_sql = format!(
+            "SELECT c.id, 1.0 / (1.0 + array_cosine_distance(c.embedding, ?::{ty})) AS score \
+             FROM _quack_chunks c JOIN _quack_documents d ON d.id = c.document_id \
+             WHERE c.embedding IS NOT NULL AND c.embedding_profile IS NOT DISTINCT FROM ? \
+               AND d.status = ? ORDER BY score DESC LIMIT {TOP_K}",
+            ty = db.vector_type()
+        );
+        let literal = query_vec.sql_literal();
+        let none: Option<String> = None;
+        let nearest = |sql: &str| -> Vec<(String, f64)> {
+            let mut stmt = db.connection().prepare(sql).unwrap();
+            stmt.query_map(duckdb::params![literal, none, DocumentStatus::Ready], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, f64>(7)?))
+            })
+            .unwrap()
+            .collect::<duckdb::Result<Vec<_>>>()
+            .unwrap()
+        };
+        {
+            let scan: Vec<(String, f64)> = db
+                .search_similar_chunks(&query_vec, TOP_K, &scope)
+                .unwrap()
+                .into_iter()
+                .map(|h| (h.id.to_string(), h.score))
+                .collect();
+            let via_join = nearest(&nearest_sql);
+            eprintln!("#611 size={size} scan   = {scan:?}");
+            eprintln!("#611 size={size} nearest= {via_join:?}");
+            eprintln!(
+                "#611 size={size} same ids in order: {}",
+                scan.iter().map(|h| &h.0).eq(via_join.iter().map(|h| &h.0))
+            );
+            for (name, sql) in [("scan", &scan_sql), ("nearest", &nearest_sql)] {
+                let mut stmt = db.connection().prepare(&format!("EXPLAIN {sql}")).unwrap();
+                let plan: Vec<String> = stmt
+                    .query_map(duckdb::params![literal, none, DocumentStatus::Ready], |row| {
+                        row.get::<_, String>(1)
+                    })
+                    .unwrap()
+                    .collect::<duckdb::Result<Vec<_>>>()
+                    .unwrap();
+                eprintln!("#611 size={size} EXPLAIN {name}:\n{}", plan.join("\n"));
+            }
+        }
+        group.bench_with_input(BenchmarkId::new("nearest", size), &size, |b, _| {
+            b.iter(|| {
+                let hits = nearest(black_box(&nearest_sql));
+                assert_eq!(hits.len(), TOP_K as usize);
+            });
+        });
         group.bench_with_input(BenchmarkId::new("keyword", size), &size, |b, _| {
             b.iter(|| {
                 let hits = db
