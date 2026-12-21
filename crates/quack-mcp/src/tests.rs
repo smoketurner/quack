@@ -814,18 +814,40 @@ async fn query_reports_its_turn_to_a_client_with_a_progress_token() {
     drop(client.cancel().await);
 }
 
+/// A client that declared the tasks extension and hands each task status
+/// notification it is sent to the test.
+#[derive(Clone)]
+struct TaskEnds(tokio::sync::mpsc::UnboundedSender<rmcp::model::DetailedTask>);
+
+impl rmcp::ClientHandler for TaskEnds {
+    fn get_info(&self) -> rmcp::model::ClientConfig {
+        rmcp::model::ClientConfig::new(
+            rmcp::model::ClientCapabilities::builder()
+                .enable_tasks()
+                .build(),
+            Implementation::new("test", "0"),
+        )
+    }
+
+    async fn on_task_status(
+        &self,
+        params: rmcp::model::TaskStatusNotificationParams,
+        _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
+    ) {
+        self.0.send(params.task).unwrap_or_default();
+    }
+}
+
 /// A client that declared the tasks extension gets a task back at once,
-/// polls it to completion, and reads the same answer from it; without
-/// the declaration the same server answers directly.
+/// finds it with `tasks/get`, and is told when it ends with the answer a
+/// direct call returns, so it never asks twice; without the declaration
+/// the same server answers directly.
 #[tokio::test(flavor = "multi_thread")]
 async fn query_runs_as_a_task_for_a_client_that_declares_tasks() {
-    use rmcp::model::{ClientCapabilities, ClientConfig, TaskPayload};
+    use rmcp::model::TaskPayload;
 
-    let handler = ClientConfig::new(
-        ClientCapabilities::builder().enable_tasks().build(),
-        Implementation::new("test", "0"),
-    );
-    let (_ollama, _dir, client) = connect(handler).await;
+    let (ends, mut ended) = tokio::sync::mpsc::unbounded_channel();
+    let (_ollama, _dir, client) = connect(TaskEnds(ends)).await;
     let response = client
         .call_tool_once(CallToolRequestParams::new("query").with_arguments(question()))
         .await
@@ -839,16 +861,17 @@ async fn query_runs_as_a_task_for_a_client_that_declares_tasks() {
         "{created:?}"
     );
     let task_id = created.task.task_id.clone();
-    let done = loop {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        let info = client
-            .get_task(GetTaskParams::new(task_id.clone()))
-            .await
-            .unwrap_or_else(|e| fail(&e.to_string()));
-        if info.task.status().is_terminal() {
-            break info.task;
-        }
-    };
+    let found = client
+        .get_task(GetTaskParams::new(task_id.clone()))
+        .await
+        .unwrap_or_else(|e| fail(&e.to_string()));
+    assert_eq!(found.task.task.task_id, task_id, "{found:?}");
+    let done = tokio::time::timeout(Duration::from_secs(120), ended.recv())
+        .await
+        .unwrap_or_else(|_| fail("the server never said the task ended"))
+        .unwrap_or_else(|| fail("the client stopped before the task ended"));
+    assert_eq!(done.task.task_id, task_id, "{done:?}");
+    assert!(done.status().is_terminal(), "{done:?}");
     let TaskPayload::Completed { result } = done.payload else {
         fail(&format!("the task did not complete: {:?}", done.task))
     };
