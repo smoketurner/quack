@@ -389,6 +389,9 @@ impl Drop for Writer {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::Poll;
     use std::time::Duration;
 
     use super::*;
@@ -416,18 +419,20 @@ mod tests {
         let order = Arc::new(Mutex::new(Vec::new()));
         // Hold the writer busy so the rest line up behind it.
         let (release, hold) = std::sync::mpsc::channel::<()>();
+        let (entered, busy_now) = oneshot::channel::<()>();
         let busy = {
             let writer = Arc::clone(&writer);
             tokio::spawn(async move {
                 writer
                     .run(move |_| {
+                        entered.send(()).unwrap_or_default();
                         hold.recv().unwrap_or_default();
                         Ok(())
                     })
                     .await
             })
         };
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(busy_now.await.is_ok(), "the writer never ran the closure");
         let mut waiting = Vec::new();
         for (name, priority) in [
             ("background 1", Priority::Background),
@@ -436,26 +441,27 @@ mod tests {
             ("interactive 2", Priority::Interactive),
         ] {
             let (shared, order) = (Arc::clone(&writer), Arc::clone(&order));
-            waiting.push(tokio::spawn(async move {
-                shared
-                    .run_at(priority, move |db| {
-                        db.list_tables()?;
-                        order
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .push(name);
-                        Ok(())
-                    })
-                    .await
-            }));
-            // Line them up in this order.
-            for _ in 0..200 {
-                let (a, b) = writer.waiting();
-                if a.saturating_add(b) == waiting.len() {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
+            let mut queued: Pin<Box<dyn Future<Output = Result<()>> + Send>> =
+                Box::pin(async move {
+                    shared
+                        .run_at(priority, move |db| {
+                            db.list_tables()?;
+                            order
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .push(name);
+                            Ok(())
+                        })
+                        .await
+                });
+            // Line them up in this order: a closure is queued at the first
+            // poll of its `run_at`.
+            let pending =
+                std::future::poll_fn(|cx| Poll::Ready(queued.as_mut().poll(cx).is_pending())).await;
+            assert!(pending, "the busy writer ran {name}");
+            waiting.push(tokio::spawn(queued));
+            let (interactive, background) = writer.waiting();
+            assert_eq!(interactive.saturating_add(background), waiting.len());
         }
         assert!(release.send(()).is_ok());
         assert!(busy.await.is_ok_and(|r| r.is_ok()));

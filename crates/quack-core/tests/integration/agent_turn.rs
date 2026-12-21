@@ -890,6 +890,16 @@ async fn labeller(stub: &DecisionStub, budget: u64) -> Labeller {
 
 /// [`labeller`], recording `user` on the runs it starts.
 async fn labeller_for(stub: &DecisionStub, budget: u64, user: Option<&UserId>) -> Labeller {
+    labeller_on(stub, budget, user, JobQueue::new(10)).await
+}
+
+/// [`labeller_for`], its runs jobs of `queue`, for a test that waits for one.
+async fn labeller_on(
+    stub: &DecisionStub,
+    budget: u64,
+    user: Option<&UserId>,
+    queue: JobQueue,
+) -> Labeller {
     let chat = ScriptedOllama::serve(vec![
         Reply::Text(DRAFT),
         Reply::Text(DRAFT),
@@ -904,7 +914,7 @@ async fn labeller_for(stub: &DecisionStub, budget: u64, user: Option<&UserId>) -
             stub.base_url()
         ))
         .unwrap();
-    let jobs = LabelJobs::new(JobQueue::new(10));
+    let jobs = LabelJobs::new(queue);
     let labeller = Egress::scope(
         Some(Egress::NoWorkspace),
         Labeller::from_config(&config, jobs, user),
@@ -1214,26 +1224,24 @@ async fn cancelling_the_turn_cancels_the_run() {
     .await;
     let db = workspace();
     let model = model_that_labels(None);
-    let asker = labeller(&stub, 1500).await;
+    let queue = JobQueue::new(10);
+    let asker = labeller_on(&stub, 1500, None, queue.clone()).await;
     label_turn_cancelled_by(&db, &model, WritePolicy::Ask, Answer::Allow, asker, cancel).await;
-    // The turn is gone; the run, on a task of its own, notices the token.
-    let mut status = String::new();
-    for _ in 0..200 {
-        status = db
-            .run(|db| {
-                Ok(db.connection().query_row(
-                    "SELECT status FROM _quack_classifications",
-                    [],
-                    |row| row.get(0),
-                )?)
-            })
-            .await
-            .unwrap();
-        if status != "running" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
+    // The turn is gone; the run, a job of its own, notices the token and
+    // records its end.
+    tokio::time::timeout(std::time::Duration::from_secs(60), queue.settled())
+        .await
+        .unwrap();
+    let status: String = db
+        .run(|db| {
+            Ok(db.connection().query_row(
+                "SELECT status FROM _quack_classifications",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
     assert_eq!(status, "cancelled");
 }
 

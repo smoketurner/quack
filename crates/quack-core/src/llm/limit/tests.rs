@@ -218,17 +218,17 @@ async fn a_freed_permit_goes_to_interactive_waiters_first() {
         ("interactive", Priority::Interactive),
     ] {
         let (gate, order) = (Arc::clone(&gate), Arc::clone(&order));
-        waiters.push(tokio::spawn(async move {
+        let mut waiter: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(async move {
             let permit = gate.acquire(priority).await;
             order
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(name);
             drop(permit);
-        }));
-        // Queue them in this order.
-        tokio::task::yield_now().await;
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        });
+        // Queue them in this order: each takes its place at its first poll.
+        assert!(waits(&mut waiter).await);
+        waiters.push(tokio::spawn(waiter));
     }
     drop(held);
     for waiter in waiters {
@@ -242,13 +242,12 @@ async fn a_freed_permit_goes_to_interactive_waiters_first() {
 
     // A waiter that gives up is skipped, not handed the permit forever.
     let held = gate.acquire(Priority::Background).await;
-    let gave_up = tokio::spawn({
+    let mut gave_up: Pin<Box<dyn Future<Output = GatePermit> + Send>> = Box::pin({
         let gate = Arc::clone(&gate);
         async move { gate.acquire(Priority::Interactive).await }
     });
-    tokio::time::sleep(Duration::from_millis(10)).await;
-    gave_up.abort();
-    drop(gave_up.await);
+    assert!(waits(&mut gave_up).await);
+    drop(gave_up);
     drop(held);
     assert_eq!(gate.available(), 1);
 }
@@ -285,8 +284,8 @@ async fn an_oauth_bearer_replaces_the_api_key_header() {
 /// One HTTP server on loopback answering each request with the next
 /// status in `statuses` (the last one from then on), with
 /// `Retry-After: 0` on a 429, counting the requests it served.
-async fn status_server(statuses: Vec<u16>) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+async fn status_server(statuses: Vec<u16>) -> (String, Arc<Served>) {
+    use std::sync::atomic::Ordering;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -295,11 +294,11 @@ async fn status_server(statuses: Vec<u16>) -> (String, Arc<std::sync::atomic::At
     let addr = listener
         .local_addr()
         .unwrap_or_else(|e| fail(&e.to_string()));
-    let served = Arc::new(AtomicUsize::new(0));
+    let served = Arc::new(Served::default());
     let seen = Arc::clone(&served);
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
-            let n = served.fetch_add(1, Ordering::SeqCst);
+            let n = served.accepted.fetch_add(1, Ordering::SeqCst);
             let status = statuses
                 .get(n)
                 .or_else(|| statuses.last())
@@ -316,9 +315,45 @@ async fn status_server(statuses: Vec<u16>) -> (String, Arc<std::sync::atomic::At
                 "HTTP/1.1 {status} X\r\ncontent-length: 2\r\n{retry_after}connection: close\r\n\r\nok"
             );
             drop(socket.write_all(response.as_bytes()).await);
+            served
+                .answered
+                .send_modify(|answered| *answered = answered.saturating_add(1));
         }
     });
     (format!("http://{addr}/"), seen)
+}
+
+/// What a [`status_server`] has done so far.
+#[derive(Default)]
+struct Served {
+    /// Requests taken, counted as each connection is accepted.
+    accepted: std::sync::atomic::AtomicUsize,
+    /// Responses written.
+    answered: tokio::sync::watch::Sender<usize>,
+}
+
+impl Served {
+    fn load(&self, order: std::sync::atomic::Ordering) -> usize {
+        self.accepted.load(order)
+    }
+
+    /// Wait until the server has written `count` responses.
+    async fn answered(&self, count: usize) {
+        let mut answered = self.answered.subscribe();
+        let reached = answered.wait_for(|n| *n >= count);
+        if tokio::time::timeout(Duration::from_secs(30), reached)
+            .await
+            .is_err()
+        {
+            fail("the server never answered");
+        }
+    }
+}
+
+/// Poll `work` once, which is as far as a waiter goes to take its place in
+/// a line, and say whether it is still waiting.
+async fn waits<T>(work: &mut Pin<Box<dyn Future<Output = T> + Send>>) -> bool {
+    std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx).is_pending())).await
 }
 
 /// A client of `url` that retries `retries` times with a short backoff.
@@ -475,7 +510,7 @@ fn a_token_that_is_no_header_value_is_refused() {
 /// behind it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_waits_out_its_backoff_without_the_permit() {
-    let (url, _) = status_server(vec![503, 200]).await;
+    let (url, served) = status_server(vec![503, 200]).await;
     let client = || {
         LimitedHttp::for_provider(
             &name("backoff-test"),
@@ -489,7 +524,8 @@ async fn a_request_waits_out_its_backoff_without_the_permit() {
         )
     };
     let throttled = tokio::spawn(status_of(client(), url.clone()));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The first request has its 503 and is backing off.
+    served.answered(1).await;
     let started = Instant::now();
     assert_eq!(status_of(client(), url.clone()).await, Ok(200));
     assert!(
