@@ -26,7 +26,8 @@
   dispatch), since `ci.yml` runs it only when code changes and Dependabot's alerts do not
   cover RustSec's `unmaintained` and `unsound` classes or license and source drift. On a
   failure it opens one issue titled "cargo deny check fails on the weekly advisory scan",
-  or comments on the open one, with the run's link.
+  or comments on the open one, with the run's link. A passing run closes that issue with
+  its own link.
 - **`.github/workflows/fuzz.yml`**: every night (and on dispatch), one job per fuzz target
   in `fuzz/` (`pdf`, `markdown`, `text`, `html`, `docx`, `pptx`, `xlsx`, `chunker`) on the
   nightly toolchain, seeded from the evaluation fixtures by `fuzz/seed.sh`, ten minutes
