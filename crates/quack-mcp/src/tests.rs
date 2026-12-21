@@ -767,7 +767,7 @@ impl rmcp::ClientHandler for Progressed {
     }
 }
 
-fn question() -> rmcp::model::JsonObject {
+fn question() -> JsonObject {
     let args = serde_json::json!({ "question": "follow the maintenance note" });
     serde_json::from_value(args).unwrap_or_else(|e| fail(&e.to_string()))
 }
@@ -817,7 +817,7 @@ async fn query_reports_its_turn_to_a_client_with_a_progress_token() {
 /// A client that declared the tasks extension and hands each task status
 /// notification it is sent to the test.
 #[derive(Clone)]
-struct TaskEnds(tokio::sync::mpsc::UnboundedSender<rmcp::model::DetailedTask>);
+struct TaskEnds(tokio::sync::mpsc::UnboundedSender<DetailedTask>);
 
 impl rmcp::ClientHandler for TaskEnds {
     fn get_info(&self) -> rmcp::model::ClientConfig {
@@ -831,7 +831,7 @@ impl rmcp::ClientHandler for TaskEnds {
 
     async fn on_task_status(
         &self,
-        params: rmcp::model::TaskStatusNotificationParams,
+        params: TaskStatusNotificationParams,
         _context: rmcp::service::NotificationContext<rmcp::RoleClient>,
     ) {
         self.0.send(params.task).unwrap_or_default();
