@@ -26,12 +26,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::Serialize;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -575,6 +576,11 @@ struct Inner {
     /// The [`JobQueue::when_ended`] tasks, so a shutdown can wait for what
     /// they record.
     recorders: TaskTracker,
+    /// How many of those have yet to finish recording.
+    recording: AtomicUsize,
+    /// Counts every step toward an idle queue (a job ended, a lane slot
+    /// came free, a record finished), for [`JobQueue::settled`].
+    quieter: watch::Sender<u64>,
 }
 
 impl Inner {
@@ -582,6 +588,12 @@ impl Inner {
         // A panic while holding the lock leaves plain data behind; the
         // registry stays usable.
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The queue moved a step toward idle: wake [`JobQueue::settled`].
+    fn quieter(&self) {
+        self.quieter
+            .send_modify(|steps| *steps = steps.wrapping_add(1));
     }
 
     /// Apply `f` to the job and broadcast the result. The send happens
@@ -614,6 +626,8 @@ impl Inner {
             drop(waiter.send(snapshot.clone()));
         }
         registry.evict_past(self.history);
+        drop(registry);
+        self.quieter();
     }
 
     fn lanes(&self) -> std::sync::MutexGuard<'_, HashMap<String, LaneState>> {
@@ -662,6 +676,26 @@ impl Inner {
         if state.running == 0 {
             lanes.remove(key);
         }
+        drop(lanes);
+        self.quieter();
+    }
+}
+
+/// One [`JobQueue::when_ended`] record that has yet to finish: counted from
+/// its registration until its task ends, however it ends.
+struct Recording(Arc<Inner>);
+
+impl Recording {
+    fn begin(inner: &Arc<Inner>) -> Self {
+        inner.recording.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(inner))
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.0.recording.fetch_sub(1, Ordering::SeqCst);
+        self.0.quieter();
     }
 }
 
@@ -724,6 +758,8 @@ impl JobQueue {
                 history: usize::try_from(history.max(1)).unwrap_or(usize::MAX),
                 events,
                 recorders: TaskTracker::new(),
+                recording: AtomicUsize::new(0),
+                quieter: watch::Sender::new(0),
             }),
         }
     }
@@ -1098,11 +1134,30 @@ impl JobQueue {
                 registry.ended_waiters.entry(id).or_default().push(tx);
             }
         }
+        let recording = Recording::begin(&self.inner);
         self.inner.recorders.spawn(async move {
+            let _recording = recording;
             if let Ok(ended) = rx.await {
                 record(ended).await;
             }
         });
+    }
+
+    /// Wait until the queue is idle: nothing queued or running, no lane
+    /// slot held, and every [`JobQueue::when_ended`] record finished. A job
+    /// publishes its end before it gives its lane slot back and before its
+    /// records run, so this is what to await before looking at what a job
+    /// left behind. Work submitted meanwhile is waited for too.
+    pub async fn settled(&self) {
+        let mut steps = self.inner.quieter.subscribe();
+        loop {
+            let idle = self.counts(None).active() == 0
+                && self.inner.lanes().is_empty()
+                && self.inner.recording.load(Ordering::SeqCst) == 0;
+            if idle || steps.changed().await.is_err() {
+                return;
+            }
+        }
     }
 }
 

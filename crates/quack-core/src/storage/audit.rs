@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use tokio::sync::watch;
+
 use crate::classify::{OnEnd, RunEnded};
 use crate::error::Result;
 use crate::ids::{AuditId, SessionId, UserId, WorkspaceId};
@@ -24,7 +26,11 @@ use crate::storage::writer::{Lease, Writer};
 /// row, so a request records its audit detail without waiting for a write
 /// in progress on the writer (a large load, a user's `CREATE TABLE AS`).
 #[derive(Debug)]
-pub struct AuditLog(Writer);
+pub struct AuditLog {
+    connection: Writer,
+    /// Counts the detail rows committed.
+    recorded: watch::Sender<u64>,
+}
 
 impl AuditLog {
     /// Clone `db` (the workspace's confined writer connection, before it
@@ -34,7 +40,10 @@ impl AuditLog {
     ///
     /// When the clone or its thread cannot be made.
     pub fn open(db: &WorkspaceDb) -> Result<Self> {
-        Ok(Self(Writer::spawn(db.try_clone_reader()?)?))
+        Ok(Self {
+            connection: Writer::spawn(db.try_clone_reader()?)?,
+            recorded: watch::Sender::new(0),
+        })
     }
 
     /// Append `detail` and await its commit.
@@ -43,7 +52,17 @@ impl AuditLog {
     ///
     /// Returns an error if the insert fails.
     pub async fn record(&self, detail: AuditDetail) -> Result<()> {
-        self.0.run(move |db| detail.write(db)).await
+        self.connection.run(move |db| detail.write(db)).await?;
+        self.recorded
+            .send_modify(|rows| *rows = rows.wrapping_add(1));
+        Ok(())
+    }
+
+    /// A count of the detail rows committed, which changes after each one:
+    /// what to await for a row some background work writes.
+    #[must_use]
+    pub fn recorded(&self) -> watch::Receiver<u64> {
+        self.recorded.subscribe()
     }
 
     /// The audit connection, lent as [`Writer::lend`] lends the writer's.
@@ -52,7 +71,7 @@ impl AuditLog {
     ///
     /// When the audit connection's thread has stopped.
     pub async fn lend(&self) -> Result<Lease> {
-        self.0.lend().await
+        self.connection.lend().await
     }
 }
 
