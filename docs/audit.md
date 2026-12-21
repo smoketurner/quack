@@ -70,7 +70,7 @@ API Activity event with that name.
 | `graph_extract` | A graph extraction run starts or ends | `allowed`, `error` | API: Create |
 | `graph_review` | A graph review decision | `allowed` | API: Update |
 | `graph_revalidate` | A revalidation drops what the ontology no longer allows | `allowed` | API: Update |
-| `graph_merge` | A merge proposal is accepted or rejected | `allowed`, `error` | API: Update |
+| `graph_merge` | A merge proposal is accepted or rejected, or the pending ones are put to the decision model (`judge` in the detail) | `allowed`, `error` | API: Update |
 | `graph_edit` | A person adds, corrects, or deletes a node or edge | `allowed`, `error` | API: Update |
 | `embeddings_refresh` | A vector refresh starts or ends | `allowed`, `error` | API: Update |
 | `embeddings_status` | The vectors' status is read | `allowed` | API: Read |

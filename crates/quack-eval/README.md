@@ -11,6 +11,7 @@ make eval-offline   # no model: ingestion by format, keyword and hybrid retrieva
 make eval           # with Ollama: real embeddings, the agent's answers, the vision model
 make eval-scale     # make eval, then the agent over a real 70,000-row table
 make eval-derived   # make eval, then the agent over the questions derived from statements
+make eval-decision  # make eval, then the decision model's row labels and merge opinions
 make eval-generate  # derive those questions again from the fixture's tables (no model)
 cargo run -p quack-eval -- --help
 ```
@@ -27,7 +28,7 @@ Progress goes to stderr, one line per model call, so a run of minutes is never s
 file: what ran (`run`), the models, every headline number by name (`agent.correct`,
 `agent[join].correct`, `retrieval.hybrid.mrr`), and whether each case passed. Before it adds
 the line, the run says how it differs from the newest earlier run on the same chat, embedding,
-and vision models (a different model is a different experiment, so it is never compared):
+vision, and (when scored) decision models (a different model is a different experiment, so it is never compared):
 
 ```
 Against the last run on these models (e22b6d6, 2026-12-18T11:15:19Z; one of 14 in the history)
@@ -130,6 +131,31 @@ hand-written questions stay the place for ambiguity, unanswerable questions, wri
 and follow-ups. And the literal questions are easy by construction; they are a floor, the check
 that the agent can do the plain thing, not a measure of how well it understands people.
 
+## The decision model
+
+`make eval-decision` (`--decision`, with `--ollama`) scores the decision model
+(`QUACK_EVAL_DECISION_MODEL`, default `laya`) on the two things quack asks of it, each through
+the binary as a person would run it, against answers written by hand in `fixture/decision`:
+
+- **Row labels.** `quack classify TABLE "SENTENCE" -y` labels `damage_reports` (was anyone
+  injured or killed: true or false) and `hazard_reports` (which of four hazards), 24 rows each.
+  The answers are in `TABLE_gold.csv`, a table of its own, so the model never reads them. The
+  chat model drafts the question from the sentence, as it does for a person, so a bad draft
+  costs accuracy here too; the report keeps the drafted question beside the score.
+- **Merge opinions.** `cases.json` lists entities with every name they go by. Each name is
+  asserted as a node (`quack graph add node`), resolution proposes merges under thresholds wide
+  enough that every pair of labels sharing a word is proposed and none merges by itself, and
+  `quack graph merges --judge --format json` has the model judge them. A proposal is the same
+  entity exactly when both names stand in one list; `Kansas City, Kansas` and `Kansas City,
+  Missouri` are there to be told apart.
+
+Each part reports accuracy, the Brier score of the true-or-false probabilities (0 is perfect,
+0.25 is a coin), and how many answers the model gave at 0.9 or more with how many of those were
+right. For the merges it also says how many proposals were judged the same at 0.9 or more and
+how many of those are aliases: what accepting them unreviewed would have done. The section runs
+last, under a config that adds the decision model, so the sections before it are unchanged by
+it. It is not part of the nightly run.
+
 ## Settings
 
 | Variable | Default |
@@ -139,6 +165,7 @@ that the agent can do the plain thing, not a measure of how well it understands 
 | `QUACK_EVAL_EMBEDDING_MODEL` | `embeddinggemma-2` |
 | `QUACK_EVAL_EMBEDDING_DIMENSION` | `768` |
 | `QUACK_EVAL_VISION_MODEL` | `gemma4:e4b` (`none` skips the vision section) |
+| `QUACK_EVAL_DECISION_MODEL` | `laya`: with `--decision`, the decision model scored |
 | `QUACK_EVAL_TURN_SECONDS` | `300`: a question past it is stopped and scored as timed out |
 | `QUACK_EVAL_REPEAT` | `1`: past one, each question is asked that many times and the report counts the questions answered the same every time |
 | `QUACK_EVAL_OUT` | unset: a path to write the report as JSON |

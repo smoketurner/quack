@@ -122,7 +122,7 @@ pub(crate) async fn runs(
 impl Access {
     /// The decision model for this workspace, or why not: a provider the
     /// allow-list refuses is 403.
-    async fn decision_model(&self, app: &App) -> Result<DecisionModel, CoreError> {
+    pub(crate) async fn decision_model(&self, app: &App) -> Result<DecisionModel, CoreError> {
         DecisionModel::from_config(&app.engine.config)
             .await
             .and_then(|model| model.ok_or(CoreError::NoDecisionModel))

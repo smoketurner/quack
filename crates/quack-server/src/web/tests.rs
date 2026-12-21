@@ -40,6 +40,7 @@ fn a_failed_revalidation_preview_is_shown_in_the_stale_banner() {
         has_ontology: true,
         revalidation: Some(Err(String::from("no ontology to validate against"))),
         merges: Vec::new(),
+        can_judge: false,
         query: GraphQueryView::default(),
         result: None,
         error: None,

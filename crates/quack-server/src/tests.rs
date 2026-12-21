@@ -12321,6 +12321,119 @@ async fn the_label_section_is_offered_only_where_the_providers_allow_the_model()
     assert!(l.chat.requests().is_empty(), "the chat model was not asked");
 }
 
+/// The merge review asks the decision model on request and only shows what
+/// it said: the proposal stays pending (issue #709).
+#[tokio::test]
+async fn the_decision_model_judges_pending_merges_when_asked_and_merges_nothing() {
+    use quack_core::graph::store::{NewNode, upsert_node};
+    use quack_core::graph::{Properties, Standing};
+    use quack_core::ids::ClassId;
+
+    let l = TicketsApp::new().await;
+    let db =
+        l.h.app
+            .workspace(&l.ws)
+            .await
+            .unwrap_or_else(|e| fail(&e.message))
+            .writer;
+    db.run(|db| {
+        let node = |label: &str| NewNode {
+            label: label.to_owned(),
+            class_id: ClassId::from("company"),
+            properties: Properties::default(),
+            standing: Standing::Reviewed,
+        };
+        let keep = upsert_node(db, &node("Cancel Co"))?;
+        let dropped = upsert_node(db, &node("Cancel Inc"))?;
+        db.connection().execute(
+            "INSERT INTO _quack_graph_merges (id, keep_node_id, drop_node_id, distance) \
+             VALUES ('m1', ?, ?, 0.05)",
+            duckdb::params![keep, dropped],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap_or_else(|e| fail(&e.to_string()));
+    let route = format!("/api/v1/workspaces/{}/graph/merges/judge", l.ws);
+
+    // Asking spends the decision model, so it needs the right to write.
+    let (status, body) = l.h.post(&route, &l.viewer, serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let (status, body) = l.h.post(&route, &l.owner, serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["judged"], 1, "{body}");
+    assert_eq!(body["model"], "local/laya", "{body}");
+    let merge = &body["merges"][0];
+    assert_eq!(merge["status"], "pending", "advice only: {body}");
+    assert_eq!(merge["same_entity"], 0.9, "{body}");
+    let (_, listed) =
+        l.h.get(
+            &format!("/api/v1/workspaces/{}/graph/merges", l.ws),
+            &l.viewer,
+        )
+        .await;
+    assert_eq!(listed["merges"][0]["judged_by"], "local/laya", "{listed}");
+
+    let rows =
+        l.h.audit(AuditFilter {
+            action: Some(String::from("graph_merge")),
+            ..AuditFilter::default()
+        })
+        .await;
+    let outcomes: Vec<&str> = rows.iter().map(|r| r.entry.outcome.as_str()).collect();
+    assert_eq!(outcomes, ["allowed"], "the judging is on the access log");
+    // A refusal at the door is recorded as the open it refused, like every
+    // other route's.
+    let denied =
+        l.h.audit(AuditFilter {
+            outcome: Some(Outcome::Denied),
+            ..AuditFilter::default()
+        })
+        .await;
+    assert_eq!(denied.len(), 1, "the viewer's refusal is on the access log");
+
+    // The page shows the probability and offers the button to an owner.
+    let owner = web_session(&l.h, "owner").await;
+    let (status, html, _) = l.h.page(&format!("/w/{}/graph", l.ws), Some(&owner)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Ask the decision model"), "{html}");
+    assert!(html.contains("90%"), "{html}");
+    let (status, _, headers) =
+        l.h.form(&format!("/w/{}/graph/merges/judge", l.ws), Some(&owner), "")
+            .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, html) = l.h.land(&headers, Some(&owner)).await;
+    assert!(
+        html.contains("gave its opinion of 0 merge proposals"),
+        "{html}"
+    );
+}
+
+/// Without a decision model there is nothing to ask, and the route says so.
+#[tokio::test]
+async fn judging_merges_without_a_decision_model_is_refused() {
+    let h = harness(ServeMode::Login).await;
+    let owner = h.user("owner", UserKind::Standard).await;
+    let ws = h.workspace("w", &owner).await;
+    let token = h.login("owner").await;
+    let (status, body) = h
+        .post(
+            &format!("/api/v1/workspaces/{ws}/graph/merges/judge"),
+            &token,
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(
+        (status, &body["code"]),
+        (
+            StatusCode::BAD_REQUEST,
+            &serde_json::json!("no_decision_model")
+        ),
+        "{body}"
+    );
+}
+
 /// All the events of one MCP call: the progress notifications the server
 /// streamed, then the result.
 async fn mcp_events(

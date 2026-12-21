@@ -115,6 +115,8 @@ pub(crate) struct ModelsKey {
     dimension: u32,
     #[serde(default)]
     vision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decision: Option<String>,
 }
 
 impl ModelsKey {
@@ -124,6 +126,7 @@ impl ModelsKey {
             embedding: models.embedding.clone(),
             dimension: models.dimension,
             vision: models.vision.clone(),
+            decision: models.decision.clone(),
         }
     }
 }
@@ -178,6 +181,22 @@ impl Record {
             if let Some(paraphrased) = &derived.paraphrased {
                 record.agent("paraphrased", paraphrased);
             }
+        }
+        if let Some(decision) = &report.decision {
+            for case in &decision.labelling {
+                let name = format!("decision.classify[{}]", case.name);
+                record.score(&format!("{name}.accuracy"), case.tally.accuracy);
+                record.section(&name, case.rows.iter().map(|(id, ok)| (id.clone(), *ok)));
+            }
+            record.score("decision.merges.accuracy", decision.merges.tally.accuracy);
+            record.section(
+                "decision.merges",
+                decision
+                    .merges
+                    .pairs
+                    .iter()
+                    .map(|(pair, ok)| (pair.clone(), *ok)),
+            );
         }
         if let Some(vision) = &report.vision {
             let read = |c: &VisionCase| c.found.len() == NOTICE_WORDS.len();
@@ -500,6 +519,7 @@ mod tests {
                 embedding: String::from("e"),
                 dimension: 8,
                 vision: None,
+                decision: None,
             }),
             scores: BTreeMap::from([(String::from("retrieval.hybrid.mrr"), 0.5)]),
             cases: BTreeMap::from([(

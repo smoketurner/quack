@@ -136,6 +136,7 @@ const COOKIE: &str = "session";
         graph::revalidate,
         graph::review,
         graph::merges,
+        graph::judge_merges,
         graph::decide_merge,
         graph::create_node,
         graph::update_node,

@@ -1015,6 +1015,9 @@ struct GraphPage {
     /// be counted.
     revalidation: Option<Result<Revalidation, String>>,
     merges: Vec<resolve::MergeProposal>,
+    /// Whether the merge review offers to ask the decision model: one is
+    /// configured and this person may write.
+    can_judge: bool,
     query: GraphQueryView,
     result: Option<GraphResultView>,
     error: Option<String>,
@@ -1170,6 +1173,7 @@ pub(crate) fn router(app: &App) -> Router<App> {
         .route("/w/{id}/graph/extract", post(graph_extract))
         .route("/w/{id}/graph/revalidate", post(graph_revalidate))
         .route("/w/{id}/graph/review", post(graph_review))
+        .route("/w/{id}/graph/merges/judge", post(graph_merges_judge))
         .route("/w/{id}/graph/merges/{mid}", post(graph_merge_decide))
         .route("/w/{id}/graph/nodes", post(graph_node_add))
         .route("/w/{id}/graph/nodes/{nid}", post(graph_node_edit))
@@ -3283,6 +3287,7 @@ async fn render_graph(
             .revalidation
             .map(|preview| preview.map_err(|e| e.to_string())),
         merges: data.merges,
+        can_judge: access.permits(Need::WRITE) && label::offered(app).await.is_some(),
         query,
         result,
         error,
@@ -3524,6 +3529,25 @@ async fn graph_review(
     let access = Access::resolve(&app, identity, &id, Need::WRITE).await?;
     access.review_graph(&app).await?;
     Ok(Flash::to(format!("/w/{id}/graph")).into_response())
+}
+
+/// The merge review's "Ask the decision model" button.
+async fn graph_merges_judge(
+    State(app): State<App>,
+    WebUser(identity): WebUser,
+    Path(id): Path<WorkspaceId>,
+) -> WebResult<Response> {
+    let access = Access::resolve(&app, identity, &id, Need::WRITE).await?;
+    let judged = access.judge_merges(&app).await;
+    Ok(Flash::after(format!("/w/{id}/graph"), judged, |done| {
+        Some(format!(
+            "{} gave its opinion of {} merge proposal{}.",
+            done.model,
+            done.judging.judged,
+            if done.judging.judged == 1 { "" } else { "s" }
+        ))
+    })
+    .into_response())
 }
 
 #[derive(Deserialize)]

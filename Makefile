@@ -20,7 +20,7 @@ WORKSPACE ?= storms
 # The crate whose templates Tailwind scans; its built CSS is committed.
 SERVER_CRATE ?= quack-server
 
-.PHONY: all build check clean setup doc fmt fmt-check lint test test-coverage test-mutants deny crypto-gates release-gates eval eval-offline eval-scale eval-derived eval-generate build-debug image hooks css-dev css-build editor-build run run-server demo-data help
+.PHONY: all build check clean setup doc fmt fmt-check lint test test-coverage test-mutants deny crypto-gates release-gates eval eval-offline eval-scale eval-derived eval-decision eval-generate build-debug image hooks css-dev css-build editor-build run run-server demo-data help
 
 all: build
 
@@ -83,6 +83,9 @@ eval-scale: build-debug ## make eval, then the agent over a real 70,000-row tabl
 
 eval-derived: build-debug ## make eval, then the agent over the questions derived from statements (fixture/derived_questions.json; QUACK_EVAL_DERIVED_LIMIT caps them)
 	$(CARGO) run -p quack-eval -- --ollama --derived
+
+eval-decision: build-debug ## make eval, then the decision model (QUACK_EVAL_DECISION_MODEL, default laya): the rows quack classify labels and the merge proposals it judges, against answers written by hand
+	$(CARGO) run -p quack-eval -- --ollama --decision
 
 eval-generate: build-debug ## Derive the questions again from the fixture's tables (no model); EVAL_GENERATE_FLAGS=--ollama also has a model write each as a person would ask it
 	$(CARGO) run -p quack-eval -- generate $(EVAL_GENERATE_FLAGS)
