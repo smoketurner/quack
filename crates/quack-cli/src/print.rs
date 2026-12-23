@@ -506,11 +506,18 @@ mod tests {
             .unwrap_or_else(|e| fail(&e.to_string()));
         let db: SharedDb = Arc::new(Writer::spawn(db).unwrap_or_else(|e| fail(&e.to_string())));
         let reader_db = ReaderDb::open(&db, config.analysis.reader_pool_size).await;
+        let jobs = JobQueue::new(10);
+        // The title is a job of the turn's queue: wait for it to come to rest.
+        let settled = || async {
+            tokio::time::timeout(Duration::from_secs(60), jobs.settled())
+                .await
+                .unwrap_or_else(|_| fail("the title job never ended"));
+        };
         let ask = |prompt: &'static str| PrintTurn {
             config: &config,
             db: Arc::clone(&db),
             reader_db: reader_db.clone(),
-            jobs: JobQueue::new(10),
+            jobs: jobs.clone(),
             workspace_id: WorkspaceId::from("ws"),
             session_id: &session.id,
             policy: WritePolicy::Deny,
@@ -532,19 +539,12 @@ mod tests {
                 .flatten()
                 .and_then(|s| s.title)
         };
-        let mut seen = None;
-        for _ in 0..200 {
-            seen = title().await;
-            if seen.as_deref() == Some("Late vendors in March") {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(seen.as_deref(), Some("Late vendors in March"));
+        settled().await;
+        assert_eq!(title().await.as_deref(), Some("Late vendors in March"));
         Egress::scope(egress(), ask("which ones?").run())
             .await
             .unwrap_or_else(|e| fail(&format!("{e:#}")));
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        settled().await;
         assert_eq!(
             title().await.as_deref(),
             Some("Late vendors in March"),

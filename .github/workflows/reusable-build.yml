@@ -307,7 +307,7 @@ jobs:
         # Azure Trusted Signing over GitHub OIDC; the signing tool is an x86_64
         # executable, which the arm64 runner runs under emulation.
         if: matrix.platform == 'windows' && steps.signing.outputs.windows_sign == 'true'
-        uses: skeeto/aas-sign@v1.1.1
+        uses: skeeto/aas-sign@v1.2.2
         with:
           version: v1.1.0
           endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
@@ -430,8 +430,8 @@ jobs:
             artifact: binaries-linux-arm64
             target: aarch64-unknown-linux-musl
     env:
-      NFPM_VERSION: 2.47.0
-      NFPM_SHA256: 0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783
+      NFPM_VERSION: 2.49.2
+      NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
     steps:
       - uses: actions/checkout@v7.0.1
         with:

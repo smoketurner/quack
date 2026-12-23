@@ -9,24 +9,38 @@
 //! Offline (no `--ollama`): ingestion by format, retrieval by keyword and
 //! hybrid search, and ontology induction, with no model anywhere. With
 //! `--ollama`: the same with real embeddings, then the agent's answers, the
-//! vision model, and with `--scale FILE` the agent over one large real table.
+//! vision model, with `--scale FILE` the agent over one large real table, and
+//! with `--derived` the agent over the questions `quack-eval generate`
+//! worked back from statements, and with `--decision` the decision model's
+//! row labels and merge opinions against answers written by hand.
+//!
+//! `--history FILE` keeps a line per run and says how this run differs
+//! from the last one on the same models; `quack-eval history FILE` lists
+//! the runs.
 
 mod agent;
 mod config;
+mod decision;
+mod derived;
 mod formats;
+mod generate;
+mod history;
 mod induction;
 mod quack;
 mod retrieval;
 mod vision;
+mod writer;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use serde::Serialize;
 
+use crate::derived::DerivedReport;
+use crate::history::{History, Record, RunInfo, TREND_RUNS};
 use crate::quack::{Quack, progress};
 
 #[derive(Debug, Parser)]
@@ -35,16 +49,33 @@ use crate::quack::{Quack, progress};
     about = "Run the evaluation suite against the built quack binary"
 )]
 struct Cli {
+    #[command(subcommand)]
+    verb: Option<Verb>,
     /// The quack binary to drive.
-    #[arg(long, default_value_os_t = default_binary())]
+    #[arg(long, global = true, default_value_os_t = default_binary())]
     quack: PathBuf,
     /// The fixture directory.
-    #[arg(long, default_value_os_t = default_fixture())]
+    #[arg(long, global = true, default_value_os_t = default_fixture())]
     fixture: PathBuf,
     /// Use the Ollama models named by `QUACK_EVAL_*` for embeddings, the
     /// agent, and the vision model.
-    #[arg(long)]
+    #[arg(long, global = true)]
     ollama: bool,
+    /// Also ask the questions derived from statements
+    /// (`fixture/derived_questions.json`; needs --ollama).
+    /// `QUACK_EVAL_DERIVED_LIMIT` caps how many statements are asked about.
+    #[arg(long)]
+    derived: bool,
+    /// Also score the decision model (`QUACK_EVAL_DECISION_MODEL`): the
+    /// rows `quack classify` labels and the merge proposals `quack graph
+    /// merges --judge` judges, against `fixture/decision` (needs --ollama).
+    #[arg(long)]
+    decision: bool,
+    /// Add this run as a line to this JSONL file and say how it differs
+    /// from the last run there on the same models (or set
+    /// `QUACK_EVAL_HISTORY`).
+    #[arg(long, value_name = "FILE", env = "QUACK_EVAL_HISTORY")]
+    history: Option<PathBuf>,
     /// A large CSV to load as the table `tornadoes` and ask the scale
     /// questions over (needs --ollama).
     #[arg(long, value_name = "FILE")]
@@ -52,6 +83,27 @@ struct Cli {
     /// Write the report as JSON here too (or set `QUACK_EVAL_OUT`).
     #[arg(long, value_name = "FILE", env = "QUACK_EVAL_OUT")]
     out: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Verb {
+    /// Derive questions from statements over the fixture's tables and
+    /// write `fixture/derived_questions.json`; with --ollama, also have a
+    /// model write each one as a person would ask it.
+    Generate {
+        /// Write nothing: fail when the file differs from what the
+        /// generator makes now.
+        #[arg(long)]
+        check: bool,
+    },
+    /// List the runs a history file holds on its newest run's models.
+    History {
+        /// The JSONL file `--history` wrote.
+        file: PathBuf,
+        /// How many of the newest runs to list.
+        #[arg(long, default_value_t = TREND_RUNS)]
+        runs: usize,
+    },
 }
 
 /// `part / whole` over counts of fixture-sized things, where the precision
@@ -73,6 +125,7 @@ fn default_fixture() -> PathBuf {
 /// The whole report, as `QUACK_EVAL_OUT` writes it.
 #[derive(Debug, Serialize)]
 struct Report {
+    run: RunInfo,
     formats: formats::FormatsReport,
     retrieval: retrieval::RetrievalReport,
     induction: induction::InductionReport,
@@ -84,6 +137,10 @@ struct Report {
     vision: Option<vision::VisionReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scale: Option<ScaleReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    derived: Option<DerivedReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decision: Option<decision::DecisionReport>,
 }
 
 /// The agent over one large real table.
@@ -97,7 +154,16 @@ struct ScaleReport {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(&cli) {
+    let done = match &cli.verb {
+        None => run(&cli),
+        Some(Verb::Generate { check }) => {
+            let models = cli.ollama.then(config::Models::from_env);
+            generate::run(&cli.quack, &cli.fixture, models.as_ref(), *check)
+        }
+        Some(Verb::History { file, runs }) => History::load(file)
+            .and_then(|history| history.trend(*runs, &mut std::io::stdout().lock())),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             progress(&format!("eval failed: {e:#}"));
@@ -109,7 +175,9 @@ fn main() -> ExitCode {
 fn run(cli: &Cli) -> Result<()> {
     let mut out = std::io::stdout().lock();
     let data_dir = tempfile::tempdir().context("creating the data directory")?;
-    let models = cli.ollama.then(config::Models::from_env);
+    let models = cli
+        .ollama
+        .then(|| config::Models::from_env().with_decision(cli.decision));
     config::write(data_dir.path(), models.as_ref())?;
     let turn = models.as_ref().map_or(60, |m| m.turn_seconds);
     let quack = Quack::new(
@@ -117,9 +185,8 @@ fn run(cli: &Cli) -> Result<()> {
         data_dir.path(),
         Duration::from_secs(turn),
     )?;
-    if cli.scale.is_some() && models.is_none() {
-        bail!("--scale needs --ollama: the scale questions go to the chat model");
-    }
+    check_flags(cli, models.is_some())?;
+    let run = RunInfo::gather(&quack);
     let fixture = &cli.fixture;
 
     let formats = formats::evaluate(&quack, fixture)?;
@@ -137,6 +204,7 @@ fn run(cli: &Cli) -> Result<()> {
     induction.print(&mut out)?;
 
     let mut report = Report {
+        run,
         formats,
         retrieval,
         induction,
@@ -144,6 +212,8 @@ fn run(cli: &Cli) -> Result<()> {
         agent: None,
         vision: None,
         scale: None,
+        derived: None,
+        decision: None,
     };
     if let Some(models) = &models {
         const WORKSPACE: &str = "agent";
@@ -166,6 +236,14 @@ fn run(cli: &Cli) -> Result<()> {
             ),
         )?;
         report.agent = Some(agent);
+        if cli.derived {
+            let limit = std::env::var("QUACK_EVAL_DERIVED_LIMIT")
+                .ok()
+                .and_then(|v| v.trim().parse().ok());
+            let derived = derived::evaluate(&quack, WORKSPACE, fixture, models.repeat, limit)?;
+            derived.print(&mut out, &models.chat)?;
+            report.derived = Some(derived);
+        }
         if let Some(model) = &models.vision {
             let vision = vision::evaluate(&quack, WORKSPACE, fixture, model)?;
             vision.print(&mut out)?;
@@ -183,11 +261,52 @@ fn run(cli: &Cli) -> Result<()> {
             report.scale = Some(scale);
         }
     }
+    if let Some(models) = &models {
+        report.decision = decision_section(&quack, fixture, data_dir.path(), models, &mut out)?;
+    }
     if let Some(path) = &cli.out {
         std::fs::write(path, serde_json::to_string_pretty(&report)?)
             .with_context(|| format!("writing {}", path.display()))?;
     }
+    if let Some(path) = &cli.history {
+        let record = Record::of(&report);
+        History::load(path)?.compare(&record, &mut out)?;
+        History::append(path, &record)?;
+    }
     Ok(())
+}
+
+/// The sections that go to a model need `--ollama`.
+fn check_flags(cli: &Cli, ollama: bool) -> Result<()> {
+    if cli.scale.is_some() && !ollama {
+        bail!("--scale needs --ollama: the scale questions go to the chat model");
+    }
+    if cli.derived && !ollama {
+        bail!("--derived needs --ollama: the derived questions go to the chat model");
+    }
+    if cli.decision && !ollama {
+        bail!("--decision needs --ollama: the decision model is served by Ollama");
+    }
+    Ok(())
+}
+
+/// The decision model's section, when the run scores it. Last, and under a
+/// config of its own: a decision model in the config changes the agent's
+/// tools, and the sections before are compared with runs that had none.
+fn decision_section(
+    quack: &Quack,
+    fixture: &Path,
+    data_dir: &Path,
+    models: &config::Models,
+    out: &mut impl std::io::Write,
+) -> Result<Option<decision::DecisionReport>> {
+    let Some(model) = &models.decision else {
+        return Ok(None);
+    };
+    config::write_for_decision(data_dir, models)?;
+    let decision = decision::evaluate(quack, fixture, data_dir, model)?;
+    decision.print(out)?;
+    Ok(Some(decision))
 }
 
 /// `quack ingest` every file in `dir`, in name order, failing on the first

@@ -14,9 +14,12 @@ use crate::selection::{Position, Row};
 use quack_core::engine::Engine;
 use quack_core::engine::Holder;
 use quack_core::ids::{ChunkId, DocumentId};
+use ratatui::backend::{Backend, ClearType, WindowSize};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::layout::{Position as Position2, Size};
 use ratatui::widgets::Widget;
+use tokio::sync::watch;
 
 #[expect(clippy::panic, reason = "test failure path")]
 fn fail(msg: &str) -> ! {
@@ -78,10 +81,31 @@ fn app_in(dir: &Path, workspace: &str, mut config: Config) -> App {
     })
 }
 
+/// How long a test waits for background work before it fails. A wait
+/// returns as soon as the work is done, so the length costs a passing run
+/// nothing, and a loaded runner has taken longer than ten seconds over one
+/// command.
+const WAIT: Duration = Duration::from_secs(120);
+
+/// `work`, failing with `what` when it has not finished within [`WAIT`].
+async fn within<T>(what: &str, work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(WAIT, work)
+        .await
+        .unwrap_or_else(|_| fail(what))
+}
+
+/// Wait for the next message or job event and apply it, as the loop does.
+async fn next_event(app: &mut App) {
+    tokio::select! {
+        Some(msg) = app.msg_rx.recv() => app.handle_msg(msg),
+        job = app.job_events.recv() => app.handle_job_event(&job),
+    }
+}
+
 /// Wait for the background result a command posted and apply it.
 async fn settle(app: &mut App) {
-    for _ in 0..400 {
-        while let Ok(msg) = app.msg_rx.try_recv() {
+    within("no background result arrived", async {
+        while let Some(msg) = app.msg_rx.recv().await {
             let finished = matches!(msg, AppMsg::Finished(..));
             app.handle_msg(msg);
             if finished {
@@ -89,9 +113,8 @@ async fn settle(app: &mut App) {
                 return;
             }
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    fail("no background result arrived");
+    })
+    .await;
 }
 
 /// Wait until no job is queued or running, then take in what they sent:
@@ -106,16 +129,20 @@ async fn db_settle(app: &mut App) {
     pump_until(app, |app| app.pending_db == 0).await;
 }
 
-/// Pump until `done` holds.
+/// Apply what arrives until `done` holds. Nothing is polled: every state
+/// a test waits on changes when a message or a job event is applied, and
+/// the queue changes a job before it broadcasts the change.
 async fn pump_until(app: &mut App, done: impl Fn(&App) -> bool) {
-    for _ in 0..400 {
-        app.pump();
-        if done(app) {
-            return;
+    within("the condition never held", async {
+        loop {
+            app.pump();
+            if done(app) {
+                return;
+            }
+            next_event(app).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    fail("the condition never held");
+    })
+    .await;
 }
 
 /// A turn for a job that waits until it is cancelled.
@@ -1013,6 +1040,76 @@ async fn a_dropped_file_loads_at_once_and_other_pastes_are_typed_in() {
     assert!(app.textarea.is_empty());
 }
 
+/// A `TestBackend` that publishes the screen after every draw, so a test
+/// waits for what the loop showed instead of for a length of time.
+struct Shown {
+    inner: ratatui::backend::TestBackend,
+    screen: watch::Sender<String>,
+}
+
+impl Shown {
+    fn text(&self) -> String {
+        self.inner
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect()
+    }
+}
+
+impl Backend for Shown {
+    type Error = <ratatui::backend::TestBackend as Backend>::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> std::result::Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    {
+        self.inner.draw(content)
+    }
+
+    fn hide_cursor(&mut self) -> std::result::Result<(), Self::Error> {
+        self.inner.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> std::result::Result<(), Self::Error> {
+        self.inner.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> std::result::Result<Position2, Self::Error> {
+        self.inner.get_cursor_position()
+    }
+
+    fn set_cursor_position<P: Into<Position2>>(
+        &mut self,
+        position: P,
+    ) -> std::result::Result<(), Self::Error> {
+        self.inner.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> std::result::Result<(), Self::Error> {
+        self.inner.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ClearType) -> std::result::Result<(), Self::Error> {
+        self.inner.clear_region(clear_type)
+    }
+
+    fn size(&self) -> std::result::Result<Size, Self::Error> {
+        self.inner.size()
+    }
+
+    fn window_size(&mut self) -> std::result::Result<WindowSize, Self::Error> {
+        self.inner.window_size()
+    }
+
+    fn flush(&mut self) -> std::result::Result<(), Self::Error> {
+        self.inner.flush()?;
+        self.screen.send_replace(self.text());
+        Ok(())
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_event_loop_answers_typed_sql_and_quits_on_ctrl_c() {
     use crossterm::event::KeyEvent;
@@ -1026,7 +1123,14 @@ async fn the_event_loop_answers_typed_sql_and_quits_on_ctrl_c() {
         assert!(keys.unbounded_send(press(KeyCode::Char(ch))).is_ok());
     }
     assert!(keys.unbounded_send(press(KeyCode::Enter)).is_ok());
-    let Ok(mut terminal) = ratatui::Terminal::new(TestBackend::new(80, 30));
+    let (screen, mut shown) = watch::channel(String::new());
+    let backend = Shown {
+        inner: TestBackend::new(80, 30),
+        screen,
+    };
+    let Ok(mut terminal) = ratatui::Terminal::new(backend);
+    let jobs = app.jobs.clone();
+    let mut job_events = jobs.subscribe();
     let running = tokio::spawn(async move {
         let result = app
             .run_with(&mut terminal, input, Clipboard::terminal_only(Vec::new()))
@@ -1034,8 +1138,15 @@ async fn the_event_loop_answers_typed_sql_and_quits_on_ctrl_c() {
         (result, terminal)
     });
     // The answer arrives through the job queue and the loop draws it;
-    // then Ctrl+C with nothing running quits.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // then Ctrl+C with nothing running quits. A job posts its result
+    // before it ends, so the drawn answer alone does not say it ended.
+    within("the loop never drew the answer", async {
+        drop(shown.wait_for(|screen| screen.contains("(1 rows)")).await);
+        while jobs.counts(None).active() > 0 {
+            drop(job_events.recv().await);
+        }
+    })
+    .await;
     assert!(
         keys.unbounded_send(Ok(Event::Key(KeyEvent::new(
             KeyCode::Char('c'),
@@ -1043,18 +1154,11 @@ async fn the_event_loop_answers_typed_sql_and_quits_on_ctrl_c() {
         ))))
         .is_ok()
     );
-    let (result, terminal) = tokio::time::timeout(Duration::from_secs(10), running)
+    let (result, terminal) = within("the loop did not quit", running)
         .await
-        .unwrap_or_else(|_| fail("the loop did not quit"))
         .unwrap_or_else(|e| fail(&e.to_string()));
     assert!(result.is_ok(), "{result:?}");
-    let screen: String = terminal
-        .backend()
-        .buffer()
-        .content()
-        .iter()
-        .map(ratatui::buffer::Cell::symbol)
-        .collect();
+    let screen = terminal.backend().text();
     // The result table, not a session id that happens to hold "42".
     assert!(
         screen.contains("answer") && screen.contains("(1 rows)"),

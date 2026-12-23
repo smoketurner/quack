@@ -82,8 +82,8 @@ data-layer, crypto, or dependency change:
 - **`.claude/rules/code-standards.md`** — crypto (aws-lc-rs only), data-layer schema
   rules, and workspace hygiene, as review-gate checklists linking to `docs/`.
 - **`.claude/rules/development-discipline.md`** — how agents carry out design,
-  implementation, diagnostics, and agent-team hand-offs (the *how*, complementing
-  `code-standards.md`'s *what*).
+  implementation, diagnostics, agent-team hand-offs, and disk space during builds (the
+  *how*, complementing `code-standards.md`'s *what*).
 - `.claude/rules/branching.md`, `.claude/rules/commits-and-issues.md`,
   `.claude/rules/continuous-improvement.md` — branch/commit/CI conventions for the
   `rust-agents` flow.
@@ -112,7 +112,7 @@ cargo run --bin quack -- ontology show|init|import|export|versions|diff|restore 
 cargo run --bin quack -- ontology rename class|relation OLD NEW                   # a new id as a new version; the graph's nodes and edges move with it
 cargo run --bin quack -- ontology schema                                          # the interchange form's JSON Schema (docs/ontology.schema.json, kept equal by a test)
 cargo run --bin quack -- ontology propose [--documents] [--auto-accept] [--from FILE] | review | accept ID.. | reject ID..
-cargo run --bin quack -- graph search ENTITY [--hops N] | search --class C | path A B | status | extract [-y] [--reset [--all]] | revalidate [-y] | review | merges | merge ID..
+cargo run --bin quack -- graph search ENTITY [--hops N] | search --class C | path A B | status | extract [-y] [--reset [--all]] | revalidate [-y] | review | merges [--judge] | merge ID..
 cargo run --bin quack -- graph add node LABEL --class C [--property K=V] | add edge FROM REL TO | set NODE [--label L] [--to-class C] [--property K=V] [--unset K] | delete node NODE | delete edge ID   # a person's assertions, recorded with author and note
 cargo run --bin quack -- graph export DIR|- [--format csv|graphml|jsonld] [--include-provisional]   # the whole graph (graph::export); csv to stdout is a tar
 cargo run --bin quack -- okf export DIR|-                                        # the workspace as an Open Knowledge Format bundle; `ingest DIR` imports one
@@ -214,7 +214,9 @@ requests), then closes the workspaces so each writer checkpoints. `quack serve` 
 SIGTERM or Ctrl-C under `[server].shutdown_grace_seconds` (20), handing it the HTTP drain,
 which also drops the MCP transports (`AppState::close`), as its drain (`quack_server::Server`:
 `start` over an engine and a bound address, `run` until the engine stops; `serve` wraps them
-with the banner and the signal). There is no job pool:
+with the banner and the signal). `JobQueue::settled` resolves once the
+queue is idle (nothing queued or running, no lane slot held, every `when_ended` record run),
+which is what a test awaits before looking at what a job left behind. There is no job pool:
 resources are limited where they are used. Every rig HTTP client sends through
 `llm::LimitedHttp` (rig's reqwest transport over one process-wide connection pool, plus the provider's `headers`), which holds
 one permit of the process-wide gate for the provider and the model named in the request body (`[providers.NAME].max_concurrent_requests` each, 1
@@ -413,7 +415,10 @@ chunk its `ChunkPlan` names (every unextracted one, or an even sample chosen in 
 the ontology's class and relation ids enumerated) and validates the answer against the ontology, counting unknown
 classes and relations as drift in `_quack_meta.graph_drift`; `graph::resolve` embeds
 node labels, merges near-identical labels of one class, and queues the rest as merge
-proposals; `graph::traverse` resolves an entry point (exact label, alias, then embedding)
+proposals (`graph::judge::judge_pending`, on request only: `quack graph merges --judge`, `POST
+.../graph/merges/judge`, the graph page's button, has the decision model put on each pending one
+the probability that its two entries are one entity, `MergeProposal::same_entity`, which the queue
+sorts by and shows; advice, nothing merges because of it); `graph::traverse` resolves an entry point (exact label, alias, then embedding)
 and walks neighborhoods, shortest paths, and classes with subclass expansion, bounded by
 `[graph]`. Every interface asks through `graph::query::{GraphQuery, PathQuery}`: `new`
 trims and defaults the caller's fields, `run` checks class and relation ids against the
@@ -571,7 +576,8 @@ The MCP server (`crates/quack-mcp`, `rmcp`; `McpServer` over `McpSetup`, served 
 that sent a token, the first one before any work so the HTTP transport, which holds its
 response until the handler's first message, answers at once; and a task's status line), and
 for a client that declares the tasks extension `query` answers with a task (rmcp's
-`TaskManager` on the server, `tasks/get` for the answer, `tasks/cancel` cancels the turn);
+`TaskManager` on the server, `tasks/get` for the answer, one `notifications/tasks` carrying it
+when the turn ends, `tasks/cancel` cancels the turn);
 `quack mcp` serves it on stdio (unaudited, like the CLI; or relays to the holder's socket), and `quack-server`'s `mcp_http.rs` serves it
 at `/mcp/v1/{workspace}` behind `Access::resolve`, one transport per workspace, user, and write
 permission, each request carrying an `McpCaller` (core's `storage::audit::Recorder`, both audit
@@ -698,6 +704,9 @@ make test      # cargo test --workspace --all-features
 make eval      # the eval suite against Ollama: crates/quack-eval drives the built quack binary as a person would and scores its JSON (QUACK_EVAL_* models; eval.yml runs it nightly, never gating)
 make eval-offline   # the same with no model: ingestion by format, keyword and hybrid retrieval, ontology induction
 make eval-scale     # make eval, then the agent over the SPC tornado table (70,000 rows, downloaded once)
+make eval-derived   # make eval, then the agent over fixture/derived_questions.json: questions worked back from statements, literal and paraphrased (QUACK_EVAL_DERIVED_LIMIT caps them)
+make eval-decision  # make eval, then the decision model (QUACK_EVAL_DECISION_MODEL, default laya): the rows quack classify labels and the merge proposals it judges, against answers written by hand in fixture/decision
+make eval-generate  # derive those questions again from the fixture's tables, no model (EVAL_GENERATE_FLAGS=--ollama has a model write the paraphrases); QUACK_EVAL_HISTORY=FILE on any eval run adds it to a JSONL history and compares it with the last run on the same models
 make deny      # cargo deny check
 make bench     # criterion benchmarks: retrieval latency by workspace size, prompt assembly (BENCH_CHUNKS=1000000 for the 1M point)
 make release-gates   # no ring or OpenSSL in the runtime tree, then cargo deny

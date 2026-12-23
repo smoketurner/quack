@@ -102,6 +102,7 @@ mod tests {
     #[expect(clippy::unwrap_used, reason = "test")]
     async fn the_job_mirrors_the_run() {
         let jobs = JobQueue::new(10);
+        let mut events = jobs.subscribe();
         let run = RecordedRun::start(&jobs, JobKind::Ingest, "notes.md", WorkspaceId::from("ws"));
         run.report(ChunkDone {
             done: 2,
@@ -110,7 +111,11 @@ mod tests {
             took: Duration::from_millis(1),
             elapsed: Duration::from_millis(2),
         });
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        // The job reports the progress it was handed.
+        let reported = async { while events.recv().await.unwrap().progress.is_none() {} };
+        tokio::time::timeout(Duration::from_secs(30), reported)
+            .await
+            .unwrap();
         let listed = jobs.list();
         assert_eq!(listed.len(), 1, "{listed:?}");
         assert_eq!(listed.first().map(|j| j.state), Some(JobState::Running));

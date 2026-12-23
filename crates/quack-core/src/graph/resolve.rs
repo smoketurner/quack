@@ -27,6 +27,22 @@ pub struct MergeProposal {
     pub drop: Node,
     pub distance: f64,
     pub status: MergeStatus,
+    /// The decision model's probability that the two name one entity, once
+    /// it was asked (`graph::judge`). Advice for the reviewer: nothing
+    /// merges because of it.
+    pub same_entity: Option<f64>,
+    /// The decision model that gave `same_entity`.
+    pub judged_by: Option<String>,
+}
+
+impl MergeProposal {
+    /// `same_entity` as every listing shows it: `87%`, or `-` when no
+    /// decision model was asked.
+    #[must_use]
+    pub fn same_entity_label(&self) -> String {
+        self.same_entity
+            .map_or_else(|| "-".to_owned(), |p| format!("{:.0}%", p * 100.0))
+    }
 }
 
 /// Where a merge proposal stands.
@@ -522,41 +538,60 @@ fn merge_nodes_in(db: &WorkspaceDb, keep: &NodeId, drop: &NodeId) -> Result<()> 
     Ok(())
 }
 
-/// Pending merge proposals, closest first.
+/// A proposal's row, before its two nodes are read.
+struct StoredProposal {
+    id: MergeId,
+    keep: NodeId,
+    drop: NodeId,
+    distance: f64,
+    status: MergeStatus,
+    same_entity: Option<f64>,
+    judged_by: Option<String>,
+}
+
+/// Pending merge proposals: the ones a decision model judged first, most
+/// likely the same entity first, then the rest, closest first.
 ///
 /// # Errors
 ///
 /// Returns an error if the query fails.
 pub fn pending(db: &WorkspaceDb) -> Result<Vec<MergeProposal>> {
     let mut stmt = db.connection().prepare(
-        "SELECT id, keep_node_id, drop_node_id, distance, status FROM _quack_graph_merges \
-         WHERE status = ? ORDER BY distance, id",
+        "SELECT id, keep_node_id, drop_node_id, distance, status, same_entity, judged_by \
+         FROM _quack_graph_merges \
+         WHERE status = ? ORDER BY same_entity DESC NULLS LAST, distance, id",
     )?;
     let mut rows = stmt.query([MergeStatus::Pending])?;
-    let mut raw: Vec<(MergeId, NodeId, NodeId, f64, MergeStatus)> = Vec::new();
+    let mut stored = Vec::new();
     while let Some(row) = rows.next()? {
-        raw.push((
-            row.get(0)?,
-            row.get(1)?,
-            row.get(2)?,
-            row.get(3)?,
-            row.get(4)?,
-        ));
+        stored.push(StoredProposal {
+            id: row.get(0)?,
+            keep: row.get(1)?,
+            drop: row.get(2)?,
+            distance: row.get(3)?,
+            status: row.get(4)?,
+            same_entity: row.get(5)?,
+            judged_by: row.get(6)?,
+        });
     }
     drop(rows);
     drop(stmt);
     let mut out = Vec::new();
-    for (id, keep_id, drop_id, distance, status) in raw {
-        let (Some(keep), Some(drop)) = (store::node(db, &keep_id)?, store::node(db, &drop_id)?)
-        else {
+    for proposal in stored {
+        let (Some(keep), Some(drop)) = (
+            store::node(db, &proposal.keep)?,
+            store::node(db, &proposal.drop)?,
+        ) else {
             continue;
         };
         out.push(MergeProposal {
-            id,
+            id: proposal.id,
             keep,
             drop,
-            distance,
-            status,
+            distance: proposal.distance,
+            status: proposal.status,
+            same_entity: proposal.same_entity,
+            judged_by: proposal.judged_by,
         });
     }
     Ok(out)

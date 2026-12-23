@@ -271,6 +271,10 @@ fn graph_routes() -> ApiRoutes {
         .route("/workspaces/{id}/graph/review", post(graph::review))
         .route("/workspaces/{id}/graph/merges", get(graph::merges))
         .route(
+            "/workspaces/{id}/graph/merges/judge",
+            post(graph::judge_merges),
+        )
+        .route(
             "/workspaces/{id}/graph/merges/{mid}",
             put(graph::decide_merge),
         )

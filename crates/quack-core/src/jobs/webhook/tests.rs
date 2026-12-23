@@ -158,13 +158,8 @@ async fn a_finished_job_is_posted_signed_and_retried_once() {
     drop(sender.send(job(JobKind::Ingest, JobState::Running)));
     let finished = job(JobKind::Ingest, JobState::Succeeded);
     drop(sender.send(finished.clone()));
-    for _ in 0..300 {
-        if seen.lock().unwrap_or_else(PoisonError::into_inner).len() >= 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    // The queue's channel closing ends the task once its deliveries have.
+    // The queue's channel closing ends the task once its deliveries have,
+    // the retry included.
     drop(sender);
     drop(task.await);
     let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();

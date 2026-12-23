@@ -154,13 +154,17 @@
 {% if !merges.is_empty() %}
 <section class="mt-6">
   <h2 class="text-sm font-semibold uppercase text-slate-400">Merge review ({{ merges.len() }} pending)</h2>
+  {% if can_judge %}
+  <form method="post" action="/w/{{ ws.membership.workspace.id }}/graph/merges/judge" class="mt-2 text-sm"><button type="submit" class="rounded border border-slate-700 px-2 py-0.5 text-xs hover:bg-slate-800">Ask the decision model</button> <span class="text-slate-400">It says how likely each pair is one entity. Nothing merges until you decide.</span></form>
+  {% endif %}
   <table class="data-table mt-2 w-full text-sm">
-    <thead><tr class="border-b border-slate-700 text-left text-xs uppercase text-slate-400"><th scope="col">Keep</th><th scope="col">Fold in</th><th scope="col">Distance</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <thead><tr class="border-b border-slate-700 text-left text-xs uppercase text-slate-400"><th scope="col">Keep</th><th scope="col">Fold in</th><th scope="col">Same entity</th><th scope="col">Distance</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
     {% for m in merges %}
     <tr class="border-b border-slate-800">
       <td class="wrap-anywhere">{{ m.keep.label }} <span class="text-slate-400">({{ m.keep.class_id }})</span></td>
       <td class="wrap-anywhere">{{ m.drop.label }}</td>
+      <td class="tabular-nums"{% if let Some(model) = m.judged_by %} title="{{ model }}"{% endif %}>{{ m.same_entity_label() }}</td>
       <td class="tabular-nums">{{ m.distance }}</td>
       <td class="text-right whitespace-nowrap">
         {% if ws.can_write %}

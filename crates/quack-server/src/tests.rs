@@ -39,7 +39,7 @@ use quack_core::engine::Engine;
 use quack_core::engine::Holder;
 use quack_core::ingestion::upload::UploadJob;
 use quack_core::jobs::runs::RunReport;
-use quack_core::jobs::{JobKind, LaneKey};
+use quack_core::jobs::{JobId, JobInfo, JobKind, LaneKey};
 use quack_core::okf::{Bundle, BundleSink, TarSink};
 use quack_core::ontology::Ontology;
 use quack_core::storage::audit;
@@ -65,6 +65,53 @@ struct Harness {
 #[expect(clippy::panic, reason = "test failure path")]
 fn fail(msg: &str) -> ! {
     panic!("{msg}")
+}
+
+/// How long a test waits for background work that has to happen.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The server's background work reporting that something changed: a job's
+/// state, an access audit row, and, for one workspace, an audit detail row.
+struct Changes {
+    jobs: tokio::sync::broadcast::Receiver<JobInfo>,
+    audited: tokio::sync::watch::Receiver<u64>,
+    details: Option<tokio::sync::watch::Receiver<u64>>,
+}
+
+impl Changes {
+    /// Wait for the next change.
+    async fn next(&mut self) {
+        let detail = async {
+            match self.details.as_mut() {
+                Some(details) => drop(details.changed().await),
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = self.jobs.recv() => {}
+            _ = self.audited.changed() => {}
+            () = detail => {}
+        }
+    }
+
+    /// What `look` finds, looking now and again after each change, since
+    /// what a test waits for is written by work that reports one.
+    async fn until<T, Fut>(mut self, what: &str, mut look: impl FnMut() -> Fut) -> T
+    where
+        Fut: Future<Output = Option<T>>,
+    {
+        let found = async {
+            loop {
+                if let Some(found) = look().await {
+                    return found;
+                }
+                self.next().await;
+            }
+        };
+        tokio::time::timeout(WAIT, found)
+            .await
+            .unwrap_or_else(|_| fail(what))
+    }
 }
 
 /// How many of `rows` were allowed, denied, and errors: a request that fails
@@ -244,14 +291,39 @@ impl Harness {
         filter: AuditFilter,
         done: impl Fn(&[AuditRow]) -> bool,
     ) -> Vec<AuditRow> {
-        for _ in 0..250 {
-            let rows = self.audit(filter.clone()).await;
-            if done(&rows) {
-                return rows;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let done = &done;
+        self.changes()
+            .until("the audit rows never arrived", || {
+                let filter = filter.clone();
+                async move {
+                    let rows = self.audit(filter).await;
+                    done(&rows).then_some(rows)
+                }
+            })
+            .await
+    }
+
+    /// The changes the server's background work reports from here on.
+    fn changes(&self) -> Changes {
+        Changes {
+            jobs: self.app.engine.jobs.subscribe(),
+            audited: self.app.control.audited(),
+            details: None,
         }
-        fail("the audit rows never arrived")
+    }
+
+    /// [`Self::changes`], with the audit detail rows written in `ws`.
+    async fn changes_in(&self, ws: &WorkspaceId) -> Changes {
+        let workspace = self
+            .app
+            .engine
+            .workspace(ws)
+            .await
+            .unwrap_or_else(|e| fail(&e.to_string()));
+        Changes {
+            details: Some(workspace.audit.recorded()),
+            ..self.changes()
+        }
     }
 
     /// What a request from the workspace's owner resolves to, for work the
@@ -280,23 +352,27 @@ impl Harness {
     }
 
     async fn wait_ready(&self, ws: &WorkspaceId, doc: &str, bearer: &str) -> serde_json::Value {
-        for _ in 0..100 {
-            let (status, body) = self
-                .get(&format!("/api/v1/workspaces/{ws}/documents/{doc}"), bearer)
-                .await;
-            // Polling fast enough to meet the limiter (a slow runner, a long
-            // batch) is the limiter's answer, not the document's: wait it out.
-            if status == StatusCode::TOO_MANY_REQUESTS {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                continue;
-            }
-            assert_eq!(status, StatusCode::OK, "{body}");
-            match body["status"].as_str() {
-                Some("ready" | "error") => return body,
-                _ => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
-            }
-        }
-        fail("document never left the queue")
+        let path = format!("/api/v1/workspaces/{ws}/documents/{doc}");
+        let path = &path;
+        self.changes()
+            .until("document never left the queue", || async move {
+                // A document is read by an ingest job: look once none is
+                // at work, not at every chunk one reports.
+                let ingesting = self
+                    .app
+                    .engine
+                    .jobs
+                    .list_workspace(ws)
+                    .iter()
+                    .any(|job| job.kind == JobKind::Ingest && !job.state.is_finished());
+                if ingesting {
+                    return None;
+                }
+                let (status, body) = self.get(path, bearer).await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                matches!(body["status"].as_str(), Some("ready" | "error")).then_some(body)
+            })
+            .await
     }
 }
 
@@ -6833,10 +6909,19 @@ async fn rate_limiter_state_is_swept_repeatedly() {
 
     let sweeps = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&sweeps);
+    let (swept, mut sweeping) = tokio::sync::mpsc::unbounded_channel();
     super::spawn_cleanup(std::time::Duration::from_millis(5), move || {
         counter.fetch_add(1, Ordering::Relaxed);
+        swept.send(()).unwrap_or_default();
     });
-    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    let twice = async {
+        sweeping.recv().await;
+        sweeping.recv().await;
+    };
+    assert!(
+        tokio::time::timeout(WAIT, twice).await.is_ok(),
+        "the cleanup loop never ran twice"
+    );
     // Loosely bounded so a loaded machine cannot make this flaky; the point
     // is that it ticks more than once, not how fast.
     assert!(
@@ -7177,24 +7262,19 @@ async fn a_large_batch_of_uploads_is_spooled_and_processed() {
         let ready = h.wait_ready(&ws, id, &token).await;
         assert_eq!(ready["status"], "ready", "{ready}");
     }
-    let lane = LaneKey::Workspace(JobKind::Ingest, ws.clone());
-    for _ in 0..100 {
-        if h.app.engine.jobs.lane_active(&lane) == 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
     // The spooled bytes go in each job's `when_ended` hook, which runs on
-    // its own task after the lane slot is released: wait for it.
+    // its own task after the lane slot is released: the queue is settled
+    // once both have happened.
+    assert!(
+        tokio::time::timeout(WAIT, h.app.engine.jobs.settled())
+            .await
+            .is_ok(),
+        "the uploads never settled"
+    );
+    let lane = LaneKey::Workspace(JobKind::Ingest, ws.clone());
+    assert_eq!(h.app.engine.jobs.lane_active(&lane), 0);
     let spool = h.app.engine.config.workspace_uploads_dir(ws.as_str());
-    let mut left = usize::MAX;
-    for _ in 0..200 {
-        left = std::fs::read_dir(&spool).map_or(0, Iterator::count);
-        if left == 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    let left = std::fs::read_dir(&spool).map_or(0, Iterator::count);
     assert_eq!(left, 0, "spooled uploads left in {}", spool.display());
 }
 
@@ -7247,21 +7327,28 @@ async fn the_jobs_page_follows_the_job_stream_with_the_session_cookie() {
     );
 }
 
-/// Poll a job until it reaches a final state.
+/// The job, once it has reached a final state.
 async fn wait_for_job(h: &Harness, ws: &WorkspaceId, job: &str, token: &str) -> serde_json::Value {
-    for _ in 0..200 {
-        let (_, body) = h
-            .get(&format!("/api/v1/workspaces/{ws}/jobs/{job}"), token)
-            .await;
-        if matches!(
+    let id: JobId = job
+        .parse()
+        .unwrap_or_else(|_| fail(&format!("not a job id: {job}")));
+    if tokio::time::timeout(WAIT, h.app.engine.jobs.wait(id))
+        .await
+        .is_err()
+    {
+        fail("the job never finished");
+    }
+    let (_, body) = h
+        .get(&format!("/api/v1/workspaces/{ws}/jobs/{job}"), token)
+        .await;
+    assert!(
+        matches!(
             body["state"].as_str(),
             Some("succeeded" | "failed" | "cancelled")
-        ) {
-            return body;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    fail("the job never finished")
+        ),
+        "{body}"
+    );
+    body
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -7502,22 +7589,23 @@ async fn background_runs_audit_their_start_and_end_under_one_id() {
     }
 
     // The closing row of a cancelled run is written after the job ends.
-    let mut rows = Vec::new();
-    for _ in 0..100 {
-        rows = h
-            .audit(AuditFilter {
+    let rows: Vec<AuditRow> = h
+        .audit_eventually(
+            AuditFilter {
                 workspace_id: Some(ws.clone()),
                 ..AuditFilter::default()
-            })
-            .await
-            .into_iter()
-            .filter(|r| r.entry.resource_type == Some(ResourceKind::GraphRun))
-            .collect();
-        if rows.len() == 6 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+            },
+            |rows| {
+                let runs = rows
+                    .iter()
+                    .filter(|r| r.entry.resource_type == Some(ResourceKind::GraphRun));
+                runs.count() == 6
+            },
+        )
+        .await
+        .into_iter()
+        .filter(|r| r.entry.resource_type == Some(ResourceKind::GraphRun))
+        .collect();
     let outcomes = |run: &RunId| -> Vec<Outcome> {
         let mut found: Vec<Outcome> = rows
             .iter()
@@ -7729,16 +7817,18 @@ async fn a_stopping_server_cancels_an_mcp_query_turn_on_the_record() {
             &serde_json::json!({ "name": "query", "arguments": { "question": "how many?" } }),
         ),
     );
-    // Stop the server once the turn has its session and waits on the model.
+    // Stop the server once the turn has its session and waits on the
+    // model: the model's listener takes the turn's connection then.
     let stopped = async {
-        loop {
-            let (_, body) = h.get(&sessions, &token).await;
-            if body["sessions"].as_array().is_some_and(|s| !s.is_empty()) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        let waiting_on_the_model = silent.accept().await;
+        assert!(waiting_on_the_model.is_ok());
+        let (_, body) = h.get(&sessions, &token).await;
+        assert!(
+            body["sessions"].as_array().is_some_and(|s| !s.is_empty()),
+            "{body}"
+        );
         h.app.engine.stop_jobs(std::time::Duration::ZERO).await;
+        drop(waiting_on_the_model);
     };
     let within = std::time::Duration::from_secs(30);
     let ended = tokio::time::timeout(within, async { tokio::join!(asked, stopped) }).await;
@@ -7748,28 +7838,29 @@ async fn a_stopping_server_cancels_an_mcp_query_turn_on_the_record() {
     // after the transport has let go of the request.
     let (_, body) = h.get(&sessions, &token).await;
     let sid = body["sessions"][0]["id"].as_str().unwrap_or_default();
-    let mut contents = Vec::new();
-    let mut queries = Vec::new();
-    for _ in 0..250 {
-        let (_, recorded) = h.get(&format!("{sessions}/{sid}"), &token).await;
-        contents = recorded["messages"].as_array().map_or_default(|messages| {
-            messages
-                .iter()
-                .filter_map(|m| m["content"].as_str().map(str::to_owned))
-                .collect()
-        });
-        queries = h
-            .audit(AuditFilter {
-                workspace_id: Some(ws.clone()),
-                action: Some(String::from("query")),
-                ..AuditFilter::default()
-            })
-            .await;
-        if contents.len() == 2 && !queries.is_empty() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+    let session_path = format!("{sessions}/{sid}");
+    let (h_ref, session_path, token_ref, ws_ref) = (&h, &session_path, &token, &ws);
+    let (contents, queries) = h
+        .changes()
+        .until("the cancelled turn was never recorded", || async move {
+            let (_, recorded) = h_ref.get(session_path, token_ref).await;
+            let contents: Vec<String> =
+                recorded["messages"].as_array().map_or_default(|messages| {
+                    messages
+                        .iter()
+                        .filter_map(|m| m["content"].as_str().map(str::to_owned))
+                        .collect()
+                });
+            let queries = h_ref
+                .audit(AuditFilter {
+                    workspace_id: Some(ws_ref.clone()),
+                    action: Some(String::from("query")),
+                    ..AuditFilter::default()
+                })
+                .await;
+            (contents.len() == 2 && !queries.is_empty()).then_some((contents, queries))
+        })
+        .await;
     assert_eq!(contents, ["how many?", CANCELLED_NOTE]);
     assert_eq!(queries.len(), 1, "{queries:?}");
 }
@@ -8830,23 +8921,23 @@ async fn an_unanswered_write_expires() {
         !asked.await.unwrap_or(true),
         "an unanswered write is refused"
     );
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // The request went when the turn was refused, before the turn heard.
+    let changes = writes.h.changes_in(&writes.ws).await;
     assert_eq!(
         writes.decide(&id, &writes.owner, "allow").await,
         StatusCode::NOT_FOUND
     );
 
-    // The expiry's row is written by the timer after it refuses the
-    // turn, so it can land after the late answer's: wait for both.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let (outcomes, details) = loop {
-        let (outcomes, details) = writes.audited().await;
-        let denied = outcomes.iter().filter(|o| *o == "denied").count();
-        if denied >= 2 || std::time::Instant::now() >= deadline {
-            break (outcomes, details);
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    };
+    // The expiry's rows are written by the timer after it refuses the
+    // turn, so they can land after the late answer's: wait for both.
+    let writes_ref = &writes;
+    let (outcomes, details) = changes
+        .until("the expiry was never audited", || async move {
+            let (outcomes, details) = writes_ref.audited().await;
+            let denied = outcomes.iter().filter(|o| *o == "denied").count();
+            (denied >= 2 && details.contains("\"expired\"")).then_some((outcomes, details))
+        })
+        .await;
     assert!(
         outcomes.iter().filter(|o| *o == "denied").count() >= 2,
         "{outcomes:?}"
@@ -10143,19 +10234,15 @@ async fn sql_export_streams_every_row_and_refuses_writes() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     // The audit row lands once the stream has ended.
-    let mut exports = Vec::new();
-    for _ in 0..50 {
-        exports = h
-            .audit(AuditFilter {
+    let exports = h
+        .audit_eventually(
+            AuditFilter {
                 action: Some(String::from("export")),
                 ..AuditFilter::default()
-            })
-            .await;
-        if exports.len() >= 4 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+            },
+            |rows| rows.len() >= 4,
+        )
+        .await;
     // Two streamed exports, the refused write, and the refused internal
     // table: every refusal is on the record.
     assert_eq!(exports.len(), 4, "{exports:?}");
@@ -11512,34 +11599,31 @@ async fn the_graph_exports_as_a_download_audited_with_its_counts() {
 
     // Audited when the stream ends, with what went; the detail row lands
     // in the workspace after the access row.
-    let mut detail = serde_json::Value::Null;
-    for _ in 0..250 {
-        let row = h
-            .audit(AuditFilter {
-                workspace_id: Some(ws.clone()),
-                action: Some(String::from("export")),
-                ..AuditFilter::default()
-            })
-            .await
-            .into_iter()
-            .find(|r| r.entry.outcome == Outcome::Allowed);
-        if let Some(row) = row {
-            let details = h
+    let (h_ref, ws_ref) = (&h, &ws);
+    let detail = h
+        .changes_in(&ws)
+        .await
+        .until("the export's audit detail never arrived", || async move {
+            let row = h_ref
+                .audit(AuditFilter {
+                    workspace_id: Some(ws_ref.clone()),
+                    action: Some(String::from("export")),
+                    ..AuditFilter::default()
+                })
+                .await
+                .into_iter()
+                .find(|r| r.entry.outcome == Outcome::Allowed)?;
+            let details = h_ref
                 .app
-                .read(&ws, |db| audit::list(db, 50))
+                .read(ws_ref, |db| audit::list(db, 50))
                 .await
                 .unwrap_or_else(|e| fail(&e.message));
-            if let Some(found) = details
+            details
                 .iter()
                 .find(|d| d.id == row.entry.id)
                 .and_then(|d| d.detail.clone())
-            {
-                detail = found;
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
+        })
+        .await;
     assert_eq!(
         detail,
         serde_json::json!({ "format": "graphml", "nodes": 2, "edges": 1, "provenance": 3 })
@@ -12169,15 +12253,15 @@ async fn the_tables_page_drafts_previews_and_labels_with_the_questions_as_edited
         html.contains("Labelling 5 rows of tickets as job"),
         "{html}"
     );
-    for attempt in 0..200 {
-        let runs = l.runs().await;
-        if runs["runs"][0]["status"] == "completed" {
-            assert_eq!(runs["runs"][0]["sentence"], TICKETS_SENTENCE);
-            break;
-        }
-        assert!(attempt < 199, "the run never completed: {runs}");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
+    let l_ref = &l;
+    let runs = h
+        .changes()
+        .until("the run never completed", || async move {
+            let runs = l_ref.runs().await;
+            (runs["runs"][0]["status"] == "completed").then_some(runs)
+        })
+        .await;
+    assert_eq!(runs["runs"][0]["sentence"], TICKETS_SENTENCE);
 
     // The editor now opens with the approved questions.
     let (_, html, _) = h.form(&tables, Some(&owner), "name=tickets").await;
@@ -12235,6 +12319,119 @@ async fn the_label_section_is_offered_only_where_the_providers_allow_the_model()
     );
     assert!(html.contains("role=\"alert\""), "{html}");
     assert!(l.chat.requests().is_empty(), "the chat model was not asked");
+}
+
+/// The merge review asks the decision model on request and only shows what
+/// it said: the proposal stays pending (issue #709).
+#[tokio::test]
+async fn the_decision_model_judges_pending_merges_when_asked_and_merges_nothing() {
+    use quack_core::graph::store::{NewNode, upsert_node};
+    use quack_core::graph::{Properties, Standing};
+    use quack_core::ids::ClassId;
+
+    let l = TicketsApp::new().await;
+    let db =
+        l.h.app
+            .workspace(&l.ws)
+            .await
+            .unwrap_or_else(|e| fail(&e.message))
+            .writer;
+    db.run(|db| {
+        let node = |label: &str| NewNode {
+            label: label.to_owned(),
+            class_id: ClassId::from("company"),
+            properties: Properties::default(),
+            standing: Standing::Reviewed,
+        };
+        let keep = upsert_node(db, &node("Cancel Co"))?;
+        let dropped = upsert_node(db, &node("Cancel Inc"))?;
+        db.connection().execute(
+            "INSERT INTO _quack_graph_merges (id, keep_node_id, drop_node_id, distance) \
+             VALUES ('m1', ?, ?, 0.05)",
+            duckdb::params![keep, dropped],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap_or_else(|e| fail(&e.to_string()));
+    let route = format!("/api/v1/workspaces/{}/graph/merges/judge", l.ws);
+
+    // Asking spends the decision model, so it needs the right to write.
+    let (status, body) = l.h.post(&route, &l.viewer, serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    let (status, body) = l.h.post(&route, &l.owner, serde_json::json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["judged"], 1, "{body}");
+    assert_eq!(body["model"], "local/laya", "{body}");
+    let merge = &body["merges"][0];
+    assert_eq!(merge["status"], "pending", "advice only: {body}");
+    assert_eq!(merge["same_entity"], 0.9, "{body}");
+    let (_, listed) =
+        l.h.get(
+            &format!("/api/v1/workspaces/{}/graph/merges", l.ws),
+            &l.viewer,
+        )
+        .await;
+    assert_eq!(listed["merges"][0]["judged_by"], "local/laya", "{listed}");
+
+    let rows =
+        l.h.audit(AuditFilter {
+            action: Some(String::from("graph_merge")),
+            ..AuditFilter::default()
+        })
+        .await;
+    let outcomes: Vec<&str> = rows.iter().map(|r| r.entry.outcome.as_str()).collect();
+    assert_eq!(outcomes, ["allowed"], "the judging is on the access log");
+    // A refusal at the door is recorded as the open it refused, like every
+    // other route's.
+    let denied =
+        l.h.audit(AuditFilter {
+            outcome: Some(Outcome::Denied),
+            ..AuditFilter::default()
+        })
+        .await;
+    assert_eq!(denied.len(), 1, "the viewer's refusal is on the access log");
+
+    // The page shows the probability and offers the button to an owner.
+    let owner = web_session(&l.h, "owner").await;
+    let (status, html, _) = l.h.page(&format!("/w/{}/graph", l.ws), Some(&owner)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Ask the decision model"), "{html}");
+    assert!(html.contains("90%"), "{html}");
+    let (status, _, headers) =
+        l.h.form(&format!("/w/{}/graph/merges/judge", l.ws), Some(&owner), "")
+            .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let (_, html) = l.h.land(&headers, Some(&owner)).await;
+    assert!(
+        html.contains("gave its opinion of 0 merge proposals"),
+        "{html}"
+    );
+}
+
+/// Without a decision model there is nothing to ask, and the route says so.
+#[tokio::test]
+async fn judging_merges_without_a_decision_model_is_refused() {
+    let h = harness(ServeMode::Login).await;
+    let owner = h.user("owner", UserKind::Standard).await;
+    let ws = h.workspace("w", &owner).await;
+    let token = h.login("owner").await;
+    let (status, body) = h
+        .post(
+            &format!("/api/v1/workspaces/{ws}/graph/merges/judge"),
+            &token,
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(
+        (status, &body["code"]),
+        (
+            StatusCode::BAD_REQUEST,
+            &serde_json::json!("no_decision_model")
+        ),
+        "{body}"
+    );
 }
 
 /// All the events of one MCP call: the progress notifications the server

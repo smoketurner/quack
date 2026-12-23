@@ -14,7 +14,7 @@ workflows:
     '.github/workflows/eval.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'ai-action/setup-ollama@v2.1.23'
+        - 'ai-action/setup-ollama@v2.1.27'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/fuzz.yml':
         - 'actions/checkout@v7.0.1'
@@ -37,7 +37,7 @@ workflows:
         - 'docker/build-push-action@v7.4.0'
         - 'docker/login-action@v4.8.0'
         - 'docker/setup-buildx-action@v4.4.1'
-        - 'skeeto/aas-sign@v1.1.1'
+        - 'skeeto/aas-sign@v1.2.2'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
@@ -66,9 +66,9 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
-    'ai-action/setup-ollama@v2.1.23':
-        ref: 'v2.1.23'
-        commit: 'sha1-4f3986b19ea4d7d986f3d7b16b92a4b9e8fe32ea'
+    'ai-action/setup-ollama@v2.1.27':
+        ref: 'v2.1.27'
+        commit: 'sha1-1ad07a5f1e0a7b85e23443e7c88c641481623286'
         owner_id: 199858026
         repo_id: 935740819
     'docker/bake-action@v7.5.0':
@@ -93,7 +93,7 @@ dependencies:
         repo_id: 288485773
     'dtolnay/rust-toolchain@nightly':
         ref: 'nightly'
-        commit: 'sha1-6a52aad76a94a5fbc50d567bb5be24419801c1fb'
+        commit: 'sha1-433b34784f5b975f1a98afdfcd8723899f9db394'
         owner_id: 1940490
         repo_id: 260749683
     'embarkstudios/cargo-deny-action@v2.1.5':
@@ -106,9 +106,9 @@ dependencies:
         commit: 'sha1-a9a95522b26fe6403f7bb24031f21fb573d0f5ff'
         owner_id: 24392180
         repo_id: 377964066
-    'skeeto/aas-sign@v1.1.1':
-        ref: 'v1.1.1'
-        commit: 'sha1-058700fb89886acfce8d1cc511d69a11eb8f9862'
+    'skeeto/aas-sign@v1.2.2':
+        ref: 'v1.2.2'
+        commit: 'sha1-6a29dae5a1ecde8c66f29c09edfdc10a4bac0d2f'
         owner_id: 29988
         repo_id: 1213024231
     'swatinem/rust-cache@v2.9.3':

@@ -5,7 +5,8 @@ name: Advisories
 # unnoticed until the next push, so this runs the same check every week
 # (Dependabot's alerts cover vulnerability advisories, not RustSec's
 # `unmaintained` and `unsound` classes or license and source drift) and
-# opens one issue, updated in place, while it fails.
+# opens one issue, updated in place, while it fails, and closes that issue
+# with the passing run once it passes again.
 on:
   schedule:
     - cron: "17 6 * * 1"
@@ -47,6 +48,18 @@ jobs:
             gh issue comment "${number}" --body "Still failing: ${RUN_URL}"
           else
             gh issue create --title "${title}" --body "${body}"
+          fi
+      - name: Close the advisory issue once the check passes
+        if: steps.deny.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="cargo deny check fails on the weekly advisory scan"
+          number="$(gh issue list --state open --search "\"${title}\" in:title" --json number --jq '.[0].number')"
+          if [ -n "${number}" ]; then
+            gh issue close "${number}" --comment "Passing again: ${RUN_URL}"
           fi
       - name: Fail the run when the check failed
         if: steps.deny.outcome == 'failure'

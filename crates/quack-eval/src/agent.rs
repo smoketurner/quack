@@ -28,7 +28,7 @@ const RESULT_ROWS_KEPT: usize = 20;
 /// `expect` holds prose groups each matched by one of its strings; `shape`
 /// says what else the reply must be; a `follow_up` is asked on the same
 /// session after it.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct AgentCase {
     pub(crate) question: String,
     /// Groups the tally; a follow-up without one takes its parent's.
@@ -421,6 +421,16 @@ pub(crate) fn evaluate(
     let cases: Vec<AgentCase> = serde_json::from_str(
         &std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
     )?;
+    Ok(ask_all(quack, workspace, &cases, repeat))
+}
+
+/// Put `cases` to the agent over `workspace` and score every answer.
+pub(crate) fn ask_all(
+    quack: &Quack,
+    workspace: &str,
+    cases: &[AgentCase],
+    repeat: u32,
+) -> AgentReport {
     let total: usize = cases
         .iter()
         .map(|c| 1_usize.saturating_add(usize::from(c.follow_up.is_some())))
@@ -436,7 +446,7 @@ pub(crate) fn evaluate(
             progress(&last.progress_line(outcomes.len(), total));
         }
     };
-    for case in &cases {
+    for case in cases {
         let (outcome, session) = scored(quack, workspace, case, &case.kind, None, repeat);
         report(outcome, &mut outcomes);
         if let Some(follow_up) = &case.follow_up {
@@ -449,11 +459,11 @@ pub(crate) fn evaluate(
             report(outcome, &mut outcomes);
         }
     }
-    Ok(AgentReport::of(outcomes))
+    AgentReport::of(outcomes)
 }
 
 /// Ask `case` and score the answer; returns the session it ran on.
-fn scored(
+pub(crate) fn scored(
     quack: &Quack,
     workspace: &str,
     case: &AgentCase,

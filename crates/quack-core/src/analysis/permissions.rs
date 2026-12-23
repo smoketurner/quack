@@ -117,7 +117,10 @@ impl Approvals {
         let (stand_in, answered) = PermissionRequest::new(request.sql.clone(), request.hold);
         let timeout = self.timeout;
         tokio::spawn(async move {
-            match tokio::time::timeout(timeout, answered).await {
+            // Bound first, so the stand-in's receiver is gone before the
+            // turn is told: an answer that comes after reads `TurnGone`.
+            let decided = tokio::time::timeout(timeout, answered).await;
+            match decided {
                 // The turn may have stopped waiting; a `TurnGone` here is
                 // its business, not the listener's.
                 Ok(Ok(decision)) => drop(request.answer(decision)),
@@ -357,7 +360,6 @@ mod approvals_tests {
         assert!(shown.expires_at > std::time::Instant::now());
         // Nobody answers: the turn is told no at the deadline.
         assert_eq!(answer.await.unwrap(), Decision::Deny);
-        tokio::time::sleep(Duration::from_millis(10)).await;
         assert_eq!(shown.request.answer(Decision::Allow), Delivery::TurnGone);
 
         let (request, answer) =

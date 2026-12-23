@@ -1839,8 +1839,19 @@ finish and record their end even when the turn is cancelled or the MCP client le
 server audits each at its end under the run id; `quack -p` and `quack mcp` keep a queue of
 their own and wait for it before they exit.
 
-The decision model is also meant to check citations, tag documents, screen chunks before
-graph extraction, and accept graph merges; none of that is built.
+The decision model also gives an opinion of the graph's merge review queue (`graph::judge`,
+issue #709): `quack graph merges --judge`, `POST .../graph/merges/judge`, and the graph page's
+"Ask the decision model" button ask it one true-or-false question per pending proposal it has
+not judged, "do these two entries name the same real-world entity", over each entry's label,
+class, and properties, and record the probability on the proposal (`same_entity`, with the
+model as `judged_by`). The queue then lists the judged proposals first, likeliest first, and
+shows the probability beside the embedding distance. It is advice: a person still accepts or
+rejects every proposal, and nothing merges because of a probability. It runs only when asked
+for; resolution after an extraction asks nothing.
+
+The decision model is also meant to check citations (#706), tag documents (#707), and screen
+chunks before graph extraction (#708); none of that is built, and neither is accepting a merge
+on the model's word.
 
 ---
 
@@ -2966,7 +2977,11 @@ answers at once and a client that resets its idle timer on progress (Claude Code
 long as the turn takes. A client that declares the MCP tasks extension
 (`io.modelcontextprotocol/tasks`, SEP-2663; the server advertises it) gets a task back at
 once instead: the turn runs on, its status line carries the same reports, `tasks/get` returns
-the answer when it is done, and `tasks/cancel` cancels the turn as a closed connection does.
+the answer when it is done, one `notifications/tasks` carrying that same answer (or the error, or
+`cancelled`) goes to the client as the turn ends, so a client that listens need not poll (sent on
+the connection directly and best effort, since rmcp cannot yet route it through
+`subscriptions/listen`; a client that ignores it still has `tasks/get`), and `tasks/cancel`
+cancels the turn as a closed connection does.
 Nothing on the client needs a longer timeout. `sql`
 answers in text with the table `run_sql` gives the agent (typed headers, values and rows
 bounded, a trailer saying what was cut) and in structured content with every kept row in
@@ -3126,7 +3141,7 @@ quack docs [--format json] [--all] [--pin ID | --unpin ID | --delete ID | --tag 
 quack embeddings refresh [-w NAME] [-y]
 quack graph search ENTITY [--hops N] [--relation R] [--class C] | search --class C
             | path FROM TO [--max-hops N] | status | extract [--source all|tables|documents]
-            [--sample N] [--reset [--all]] [-y] | revalidate [-y] | review | merges | merge ID.. | reject ID..
+            [--sample N] [--reset [--all]] [-y] | revalidate [-y] | review | merges [--judge] [--format json] | merge ID.. | reject ID..
             | add node LABEL --class C [--property K=V].. [--note T] | add edge FROM RELATION TO [--note T]
             | set NODE [--label L] [--to-class C] [--property K=V].. [--unset K].. [--note T]
             | delete node NODE [--class C] | delete edge ID
@@ -3832,7 +3847,12 @@ needs no model and runs in under a minute:
 - precision and recall of `quack ontology propose --auto-accept` against a hand-written
   expected ontology, read back through `quack ontology show --format json`.
 
-With `QUACK_EVAL_OUT` set, it also writes the numbers as JSON for a before/after diff.
+With `QUACK_EVAL_OUT` set, it also writes the numbers as JSON for a before/after diff, and
+with `QUACK_EVAL_HISTORY` it adds the run as one line to a JSONL file (the commit, `quack
+--version`, the models, every headline number, and whether each case passed) and says which
+cases changed sides since the newest earlier run on the same models, each with how often it
+passed in the ten runs before: a case right in nine of ten and wrong now is a regression to
+read, one right in two of ten is noise. `quack-eval history FILE` lists the runs.
 
 `make eval` (`--ollama`) adds what only a model shows. The agent answers
 `fixture/agent_questions.json` through `quack -p ... -f json` (a follow-up through `-r
@@ -3851,7 +3871,24 @@ asks six questions scored by the rows of an `expect_sql` the harness runs itself
 answers are reported, never failed. The models are `QUACK_EVAL_*` variables defaulting to
 what a developer machine runs (`gpt-oss:20b`, `embeddinggemma-2`, `gemma4:e4b`), and
 `.github/workflows/eval.yml` runs it nightly and on dispatch, outside CI, on smaller models it
-names itself, with the report in the job summary and the JSON as an artifact.
+names itself, with the report in the job summary and the JSON as an artifact; the history
+file travels from one nightly run to the next as an artifact of its own, so the job writes
+nothing to the repository.
+
+`make eval-derived` (`--derived`) adds questions that were not written by hand.
+`quack-eval generate` starts from the other end of an answer: it reads the fixture's tables
+through the binary, writes every statement a fixed set of templates allows (counts, filters on
+a grouping column's most and least common value, totals, the group or the row with the
+highest, a date column's ends and fullest month, and the same across a column whose values are
+all another table's keys), runs each, and keeps those with exactly one answer, refusing a
+"which has the most" whose winner is tied. Each kept statement is committed in
+`fixture/derived_questions.json` with a literal question in the schema's own words and a plain
+description of the figure. That much uses no model and is reproducible (`generate --check`).
+With a model, the description (never the SQL) is turned into the question a person would ask,
+and the paraphrase is kept only once the agent, asked it cold, returns the statement's rows.
+Both forms are scored like any table question, by the rows of the statement, and tallied
+apart, so the gap between them is what phrasing costs. The nightly run does not ask them yet:
+it already runs close to its time limit on a CPU runner.
 
 Decoys make the retrieval fixture discriminate issue #77's identifier-joining and
 phrase-filter fix rather than score 1.000 either way. Five identifier questions (`SR-8841`,

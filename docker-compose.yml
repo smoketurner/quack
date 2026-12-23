@@ -39,7 +39,7 @@ services:
     stop_grace_period: 30s
 
   ollama:
-    image: ollama/ollama:0.12.3
+    image: ollama/ollama:0.40.25
     # quack sends no load options, so the server sizes the context window and
     # how long a model stays loaded.
     environment:

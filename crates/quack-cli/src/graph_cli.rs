@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 use quack_core::analysis::tools::{FindPathArgs, NonBlank, SearchGraphArgs};
 use quack_core::config::Config;
+use quack_core::error::Error;
 use quack_core::extraction::ExtractionRun;
 use quack_core::graph::export::{Destination, GraphExport, GraphFormat, ProvisionalExport};
 use quack_core::graph::extract::ChunkPlan;
@@ -15,9 +16,10 @@ use quack_core::graph::query::UnknownEntity;
 use quack_core::graph::store::{Assertion, Keep, NewEdge, NewNode, NodeEdit, Revalidation};
 use quack_core::graph::traverse::Hops;
 use quack_core::graph::{
-    ExtractSource, Properties, Standing, extract, resolve, store as graph_store, tables,
+    ExtractSource, Properties, Standing, extract, judge, resolve, store as graph_store, tables,
 };
 use quack_core::ids::{ClassId, EdgeId, RelationId};
+use quack_core::llm::decision::DecisionModel;
 use quack_core::llm::{self, Embeddings};
 use quack_core::ontology::{Ontology, store as ontology_store};
 use quack_core::progress::RunControl;
@@ -56,8 +58,18 @@ pub enum GraphAction {
     },
     /// Mark a provisional graph reviewed
     Review,
-    /// List pending merge proposals
-    Merges,
+    /// List pending merge proposals; a decision model's probability that
+    /// the two are one entity leads each line once it was asked
+    Merges {
+        /// First ask `[decision].model` about every proposal it has not
+        /// judged: advice for the review, nothing merges because of it
+        #[arg(long)]
+        judge: bool,
+        /// `json` prints the proposals (and what --judge did) as one JSON
+        /// document
+        #[arg(long, value_enum, default_value_t = TextOrJson::Text)]
+        format: TextOrJson,
+    },
     /// Apply merge proposals by id (prefixes accepted)
     Merge { ids: Vec<String> },
     /// Decline merge proposals by id (prefixes accepted)
@@ -272,6 +284,69 @@ impl RenderOnWriter for Writer {
 }
 
 impl GraphAction {
+    /// `quack graph merges [--judge]`: with `judge`, first ask the decision
+    /// model about every proposal it has not judged, then list the queue.
+    async fn merges(
+        config: &Config,
+        db: &Writer,
+        out: &mut impl Write,
+        control: RunControl<'_>,
+        judge: bool,
+        format: TextOrJson,
+    ) -> Result<()> {
+        let judging = if judge {
+            let model = DecisionModel::from_config(config)
+                .await?
+                .ok_or(Error::NoDecisionModel)?;
+            let done = judge::judge_pending(db, &model, control).await?;
+            if format == TextOrJson::Text {
+                writeln!(
+                    out,
+                    "{} asked about {} merge proposal{}{}.",
+                    model.label(),
+                    done.judged,
+                    if done.judged == 1 { "" } else { "s" },
+                    if done.unfit == 0 {
+                        String::new()
+                    } else {
+                        format!(" ({} it could not read)", done.unfit)
+                    },
+                )?;
+            }
+            Some(done)
+        } else {
+            None
+        };
+        db.render(out, move |db, out| {
+            let pending = resolve::pending(db)?;
+            if format == TextOrJson::Json {
+                let listed = serde_json::json!({ "judging": judging, "merges": pending });
+                writeln!(out, "{}", serde_json::to_string_pretty(&listed)?)?;
+                return Ok(());
+            }
+            if pending.is_empty() {
+                writeln!(out, "No pending merges.")?;
+            }
+            // id, same entity (the decision model's probability, `-`
+            // when it was not asked), embedding distance, the pair.
+            for m in &pending {
+                writeln!(
+                    out,
+                    "{}  {:>4}  {:.3}  {} ({}) <- {}",
+                    m.id,
+                    m.same_entity_label(),
+                    m.distance,
+                    m.keep.label,
+                    m.keep.class_id,
+                    m.drop.label
+                )?;
+            }
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Run one graph action, writing what the user should see to `out`
     /// (stdout for the CLI, the transcript for the terminal session).
     ///
@@ -312,22 +387,8 @@ impl GraphAction {
                 })
                 .await?;
             }
-            Self::Merges => {
-                db.render(out, |db, out| {
-                    let pending = resolve::pending(db)?;
-                    if pending.is_empty() {
-                        writeln!(out, "No pending merges.")?;
-                    }
-                    for m in &pending {
-                        writeln!(
-                            out,
-                            "{}  {:.3}  {} ({}) <- {}",
-                            m.id, m.distance, m.keep.label, m.keep.class_id, m.drop.label
-                        )?;
-                    }
-                    Ok(())
-                })
-                .await?;
+            Self::Merges { judge, format } => {
+                Self::merges(config, db, out, control, judge, format).await?;
             }
             Self::Merge { ids } => {
                 db.render(out, move |db, out| {

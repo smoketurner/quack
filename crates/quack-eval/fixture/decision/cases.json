@@ -1,0 +1,248 @@
+{
+  "labelling": [
+    {
+      "name": "casualties",
+      "table": "damage_reports",
+      "kind": "boolean",
+      "sentence": "Does the report say that a person was injured or killed?"
+    },
+    {
+      "name": "hazard",
+      "table": "hazard_reports",
+      "kind": "choice",
+      "sentence": "Which hazard is the report about: tornado, flood, wildfire, or winter storm?"
+    }
+  ],
+  "ontology": {
+    "classes": [
+      {
+        "id": "organization"
+      },
+      {
+        "id": "person"
+      },
+      {
+        "id": "place"
+      }
+    ],
+    "relations": []
+  },
+  "entities": [
+    {
+      "class": "organization",
+      "names": [
+        "National Weather Service",
+        "Natl Weather Service"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Federal Emergency Management Agency",
+        "Federal Emergency Mgmt Agency (FEMA)"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Red Cross of Greater Tulsa",
+        "Greater Tulsa Red Cross"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Storm Prediction Center",
+        "Storm Prediction Centre"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Wichita Falls Fire Department",
+        "Wichita Falls Fire Dept."
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Oklahoma Department of Emergency Management",
+        "Oklahoma Dept of Emergency Management"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Entergy Louisiana",
+        "Entergy Louisiana LLC"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Joplin Regional Medical Center",
+        "Joplin Regional Med Ctr"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "National Hurricane Center"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Central Pacific Hurricane Center"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Entergy Texas"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Entergy Arkansas"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Jefferson County Sheriff's Office"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Jefferson Parish Sheriff's Office"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Moore Public Schools"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Moore Public Library"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Tulsa Fire Department"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Tulsa Police Department"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Lake Charles Memorial Hospital"
+      ]
+    },
+    {
+      "class": "organization",
+      "names": [
+        "Lake Charles Regional Airport"
+      ]
+    },
+    {
+      "class": "person",
+      "names": [
+        "Dr. Maria Delgado",
+        "Maria Delgado, PhD"
+      ]
+    },
+    {
+      "class": "person",
+      "names": [
+        "James T. Okafor",
+        "Jim Okafor"
+      ]
+    },
+    {
+      "class": "person",
+      "names": [
+        "Robert Hayes"
+      ]
+    },
+    {
+      "class": "person",
+      "names": [
+        "Roberta Hayes"
+      ]
+    },
+    {
+      "class": "person",
+      "names": [
+        "Michael Tran"
+      ]
+    },
+    {
+      "class": "person",
+      "names": [
+        "Michelle Tran"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "Lake Charles, Louisiana",
+        "Lake Charles, LA"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "St. Louis County",
+        "Saint Louis County"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "Kansas City, Kansas"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "Kansas City, Missouri"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "Springfield, Illinois"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "Springfield, Missouri"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "West Virginia"
+      ]
+    },
+    {
+      "class": "place",
+      "names": [
+        "Virginia"
+      ]
+    }
+  ]
+}

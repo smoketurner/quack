@@ -15,6 +15,7 @@ use sqlx::{FromRow, Row, SqlitePool};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::str::FromStr;
+use tokio::sync::watch;
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use jiff::{SignedDuration, Timestamp};
@@ -1348,6 +1349,8 @@ impl FromRow<'_, SqliteRow> for Sealed {
 #[derive(Clone)]
 pub struct ControlPlane {
     pool: SqlitePool,
+    /// Counts the audit rows this control plane and its clones committed.
+    audited: watch::Sender<u64>,
 }
 
 impl ControlPlane {
@@ -1368,7 +1371,10 @@ impl ControlPlane {
             .connect_with(options)
             .await?;
 
-        let cp = Self { pool };
+        let cp = Self {
+            pool,
+            audited: watch::Sender::new(0),
+        };
         cp.run_migrations().await?;
         Ok(cp)
     }
@@ -1937,6 +1943,7 @@ impl ControlPlane {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        self.note_audited();
         tracing::info!(user_id = %id, "deleted user");
         Ok(())
     }
@@ -3008,6 +3015,7 @@ impl ControlPlane {
                 .await?;
         }
         tx.commit().await?;
+        self.note_audited();
         tracing::info!(user = %user.username, ?outcome, "memberships follow the identity provider's groups");
         Ok(outcome)
     }
@@ -3195,7 +3203,22 @@ impl ControlPlane {
             .query()
             .execute(&self.pool)
             .await?;
+        self.note_audited();
         Ok(())
+    }
+
+    /// A count of the audit rows committed through this control plane or a
+    /// clone of it, which changes after each commit: what to await for a
+    /// row some background work writes (a stream's end, a job's end)
+    /// instead of reading the log again and again.
+    #[must_use]
+    pub fn audited(&self) -> watch::Receiver<u64> {
+        self.audited.subscribe()
+    }
+
+    fn note_audited(&self) {
+        self.audited
+            .send_modify(|rows| *rows = rows.wrapping_add(1));
     }
 
     /// Run `change`, then `audit`'s row, in one transaction: a change never
@@ -3215,6 +3238,7 @@ impl ControlPlane {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        self.note_audited();
         Ok(changed)
     }
 
