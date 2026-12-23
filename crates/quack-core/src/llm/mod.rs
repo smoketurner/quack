@@ -252,16 +252,17 @@ impl EmbeddingModel for OllamaEmbedder {
         &self,
         texts: Vec<String>,
     ) -> std::result::Result<Vec<Embedding>, ProviderError> {
-        use rig::http_client::HttpClientExt;
+        use rig::http_client::{self, HttpClientExt, RequestBody};
 
         let body = serde_json::to_vec(&self.request_body(&texts))?;
         let request = self
             .endpoint
             .request(http::Method::POST, "api/embed")
-            .body(Bytes::from(body))?;
-        // A non-success status is the transport's error, body and all.
+            .body(RequestBody::Bytes(Bytes::from(body)))?;
+        // A non-success status becomes the transport's error, body and all.
         let response = self.endpoint.http.send(request).await?;
-        let bytes: Bytes = response.into_body().await?;
+        let response = http_client::reject_non_success(response).await?;
+        let bytes = response.into_body().read_all().await?;
         let parsed: OllamaEmbedResponse = serde_json::from_slice(&bytes)?;
         if parsed.embeddings.len() != texts.len() {
             return Err(ProviderError::Response(format!(
@@ -1012,11 +1013,14 @@ impl OllamaEndpoint {
         path: &str,
         body: Vec<u8>,
     ) -> std::result::Result<T, OllamaCallError> {
-        use rig::http_client::HttpClientExt;
+        use rig::http_client::{self, HttpClientExt, RequestBody};
 
-        let request = self.request(method, path).body(Bytes::from(body))?;
+        let request = self
+            .request(method, path)
+            .body(RequestBody::Bytes(Bytes::from(body)))?;
         let response = self.http.send(request).await?;
-        let bytes: Bytes = response.into_body().await?;
+        let response = http_client::reject_non_success(response).await?;
+        let bytes = response.into_body().read_all().await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 

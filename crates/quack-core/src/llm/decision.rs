@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
 
-use rig::http_client::{self, HttpClientExt};
+use rig::http_client::{self, HttpClientExt, RequestBody};
 use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -967,14 +967,15 @@ impl Asker<'_> {
         let endpoint = &self.model.endpoint;
         let request = endpoint
             .request(http::Method::POST, "v1/systemone")
-            .body(Bytes::from(body))
+            .body(RequestBody::Bytes(Bytes::from(body)))
             .map_err(|e| Error::Llm(e.to_string()))?;
         let sent = endpoint.http.send(request).await;
         match sent {
             Ok(response) => {
                 let status = response.status();
-                let bytes: Bytes = response
+                let bytes = response
                     .into_body()
+                    .read_all()
                     .await
                     .map_err(|e| Error::Llm(format!("ollama: {e}")))?;
                 Reply::from_status(status, &bytes)
