@@ -62,11 +62,13 @@ fn an_unsaved_version_is_absent_in_json_and_read_from_zero_or_null() {
 #[test]
 fn snake_ids_are_checked_not_repaired() {
     assert_eq!(
-        SnakeId::try_from("ship_mode_2").map(SnakeId::into_string),
+        "ship_mode_2".parse::<SnakeId>().map(SnakeId::into_string),
         Ok(String::from("ship_mode_2"))
     );
     for bad in ["", "Ship", "2024", "_x", "ship mode", "ship-mode"] {
-        let refused = SnakeId::try_from(bad).map_err(|e| e.for_item(ItemKind::Class).to_string());
+        let refused = bad
+            .parse::<SnakeId>()
+            .map_err(|e| e.for_item(ItemKind::Class).to_string());
         assert_eq!(
             refused,
             Err(format!(

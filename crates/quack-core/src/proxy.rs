@@ -280,7 +280,7 @@ impl Proxies {
             .http(as_value(&http))
             .https(as_value(&https))
             .no(direct.as_str())
-            .build();
+            .build_lossy();
         Self {
             http,
             https,

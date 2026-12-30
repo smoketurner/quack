@@ -1,7 +1,7 @@
 use super::*;
 
 fn german() -> Analyzer {
-    Analyzer::of(Stemming::Snowball(Language(Algorithm::German)))
+    Analyzer::of(Stemming::Snowball(Language::German))
 }
 
 #[test]
@@ -59,8 +59,8 @@ fn a_query_is_stemmed_under_every_language_once_per_distinct_stem() {
     assert_eq!(
         terms,
         [
-            Stemming::Snowball(Language::ENGLISH).reduce("renewals"),
-            Stemming::Snowball(Language(Algorithm::German)).reduce("renewals"),
+            Stemming::Snowball(Language::English).reduce("renewals"),
+            Stemming::Snowball(Language::German).reduce("renewals"),
             String::from("data"),
         ]
     );
@@ -75,8 +75,8 @@ fn the_recorded_set_round_trips_and_defaults_to_english() {
     assert_eq!(
         Analyzer::of_recorded(Some(&recorded)).stemmings(),
         [
-            Stemming::Snowball(Language::ENGLISH),
-            Stemming::Snowball(Language(Algorithm::German)),
+            Stemming::Snowball(Language::English),
+            Stemming::Snowball(Language::German),
             Stemming::Unstemmed,
         ]
     );
@@ -84,7 +84,7 @@ fn the_recorded_set_round_trips_and_defaults_to_english() {
     assert_eq!(Analyzer::of_recorded(Some("")), Analyzer::default());
     assert_eq!(
         Analyzer::of_recorded(Some("klingon, german")).stemmings(),
-        [Stemming::Snowball(Language(Algorithm::German))],
+        [Stemming::Snowball(Language::German)],
         "an unknown name is skipped"
     );
 }
@@ -93,11 +93,11 @@ fn the_recorded_set_round_trips_and_defaults_to_english() {
 fn a_stored_code_maps_to_its_stemmer_or_to_none() {
     assert_eq!(
         Stemming::of_code(None),
-        Stemming::Snowball(Language::ENGLISH)
+        Stemming::Snowball(Language::English)
     );
     assert_eq!(
         Stemming::of_code(Some("deu")),
-        Stemming::Snowball(Language(Algorithm::German))
+        Stemming::Snowball(Language::German)
     );
     assert_eq!(Stemming::of_code(Some("cmn")), Stemming::Unstemmed);
     assert_eq!(Stemming::of_code(Some("zzz")), Stemming::Unstemmed);
@@ -116,8 +116,8 @@ fn the_setting_is_auto_or_a_list_of_known_languages() {
     assert_eq!(
         parse(&["German", "english", "german"]).ok(),
         Some(LanguageSetting::Only(vec![
-            Language(Algorithm::German),
-            Language::ENGLISH
+            Language::German,
+            Language::English
         ]))
     );
     let mixed = parse(&["auto", "german"]).err().map(|e| e.to_string());
@@ -128,7 +128,7 @@ fn the_setting_is_auto_or_a_list_of_known_languages() {
     assert!(unknown.is_some_and(|e| e.contains("klingon") && e.contains("german")));
     assert_eq!(LanguageSetting::Auto.to_string(), "[\"auto\"]");
     assert_eq!(
-        LanguageSetting::Only(vec![Language::ENGLISH]).to_string(),
+        LanguageSetting::Only(vec![Language::English]).to_string(),
         "[\"english\"]"
     );
 }
@@ -153,9 +153,9 @@ fn detection_names_the_language_or_falls_back() {
     // Too little text to tell: English, as before detection.
     assert_eq!(LanguageSetting::Auto.detect("x"), "eng");
     assert_eq!(LanguageSetting::Auto.detect(""), "eng");
-    let only_german = LanguageSetting::Only(vec![Language(Algorithm::German)]);
+    let only_german = LanguageSetting::Only(vec![Language::German]);
     assert_eq!(only_german.detect(ENGLISH), "deu", "one language is fixed");
-    let pair = LanguageSetting::Only(vec![Language::ENGLISH, Language(Algorithm::German)]);
+    let pair = LanguageSetting::Only(vec![Language::English, Language::German]);
     assert_eq!(pair.detect(GERMAN), "deu");
     assert_eq!(pair.detect(ENGLISH), "eng");
     assert_eq!(

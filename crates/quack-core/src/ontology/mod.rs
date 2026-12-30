@@ -99,10 +99,10 @@ impl std::fmt::Display for SnakeId {
 
 /// An id that is already `snake_case`: a lowercase letter, then lowercase
 /// letters, digits, or underscores.
-impl TryFrom<&str> for SnakeId {
-    type Error = NotSnakeCase;
+impl std::str::FromStr for SnakeId {
+    type Err = NotSnakeCase;
 
-    fn try_from(id: &str) -> std::result::Result<Self, NotSnakeCase> {
+    fn from_str(id: &str) -> std::result::Result<Self, NotSnakeCase> {
         let mut chars = id.chars();
         let valid = chars.next().is_some_and(|c| c.is_ascii_lowercase())
             && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
@@ -821,7 +821,10 @@ impl Ontology {
     fn validate_measures(&self) -> Result<()> {
         let mut seen = BTreeSet::new();
         for measure in &self.measures {
-            SnakeId::try_from(measure.id.as_str()).map_err(|e| e.for_item("measure"))?;
+            measure
+                .id
+                .parse::<SnakeId>()
+                .map_err(|e| e.for_item("measure"))?;
             if !seen.insert(measure.id.as_str()) {
                 return Err(Error::Ontology(format!(
                     "measure '{}' is declared twice",
@@ -841,7 +844,10 @@ impl Ontology {
     fn validate_properties(&self) -> Result<()> {
         let mut seen = BTreeSet::new();
         for property in &self.properties {
-            SnakeId::try_from(property.id.as_str()).map_err(|e| e.for_item(ItemKind::Property))?;
+            property
+                .id
+                .parse::<SnakeId>()
+                .map_err(|e| e.for_item(ItemKind::Property))?;
             if !seen.insert(property.id.as_str()) {
                 return Err(Error::Ontology(format!(
                     "property '{}' is declared twice",
@@ -871,7 +877,11 @@ impl Ontology {
     fn validate_classes(&self) -> Result<()> {
         let mut seen = BTreeSet::new();
         for class in &self.classes {
-            SnakeId::try_from(class.id.as_str()).map_err(|e| e.for_item(ItemKind::Class))?;
+            class
+                .id
+                .as_str()
+                .parse::<SnakeId>()
+                .map_err(|e| e.for_item(ItemKind::Class))?;
             if class.id == ROOT_CLASS {
                 return Err(Error::Ontology(format!(
                     "'{ROOT_CLASS}' is the implicit root and cannot be declared"
@@ -929,7 +939,11 @@ impl Ontology {
     fn validate_relations(&self) -> Result<()> {
         let mut seen = BTreeSet::new();
         for relation in &self.relations {
-            SnakeId::try_from(relation.id.as_str()).map_err(|e| e.for_item(ItemKind::Relation))?;
+            relation
+                .id
+                .as_str()
+                .parse::<SnakeId>()
+                .map_err(|e| e.for_item(ItemKind::Relation))?;
             if relation.id == MENTIONS_RELATION {
                 return Err(Error::Ontology(format!(
                     "'{MENTIONS_RELATION}' is implicit and cannot be declared"
