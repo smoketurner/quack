@@ -19,6 +19,7 @@ use bytes::Bytes;
 use jiff::{Timestamp, ZonedDateTime};
 use rig::agent::OutputMode;
 use rig::embeddings::Embedding;
+use rig::error::ResponseFault;
 use rig::providers::{anthropic, ollama, openai};
 use rig::streaming::{Item, StreamEvent};
 use rig::{DynModel, ProviderError, operation};
@@ -265,7 +266,7 @@ impl EmbeddingModel for OllamaEmbedder {
         let bytes = response.into_body().read_all().await?;
         let parsed: OllamaEmbedResponse = serde_json::from_slice(&bytes)?;
         if parsed.embeddings.len() != texts.len() {
-            return Err(ProviderError::Response(format!(
+            return Err(ResponseFault::Mismatch.because(format!(
                 "ollama returned {} embeddings for {} inputs",
                 parsed.embeddings.len(),
                 texts.len()
@@ -317,7 +318,7 @@ impl OAuthEmbedding {
             .manager
             .access_token()
             .await
-            .map_err(|e| ProviderError::Provider(e.to_string()))?;
+            .map_err(ProviderError::provider)?;
         Ok(openai_client(
             self.base_url.as_ref().map(BaseUrl::as_str),
             token.expose_secret(),
@@ -563,7 +564,7 @@ impl ChatClient {
             Self::OpenAi(client) | Self::Responses(client) => client.list_models().await?,
             Self::Anthropic(client) => client.list_models().await?,
             Self::Bedrock(_) => {
-                return Err(ProviderError::Provider(String::from(
+                return Err(ProviderError::request(String::from(
                     "Bedrock's Converse API lists no models",
                 )));
             }

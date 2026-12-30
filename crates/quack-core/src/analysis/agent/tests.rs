@@ -1,3 +1,5 @@
+use std::io;
+
 use super::*;
 use crate::analysis::citations::CitationRegistry;
 
@@ -41,8 +43,9 @@ fn stream_errors_are_explained_for_the_user() {
         "{text}"
     );
 
-    let provider =
-        PromptError::Provider(ProviderError::Provider(String::from("connection refused")));
+    let provider = PromptError::Provider(ProviderError::provider(io::Error::other(
+        "connection refused",
+    )));
     assert!(!StreamStop(&provider).by_agent_loop());
     let text = StreamStop(&provider).explain(config.max_turns, Window::Provider);
     assert!(text.contains("connection refused"), "{text}");

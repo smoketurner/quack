@@ -135,7 +135,7 @@ impl RepeatedCalls {
 
     fn decide(ctx: &HookContext, event: &DispatchEvent<'_>) -> DispatchAction {
         let (Some(name), Some(args)) = (event.tool_name(), event.tool_args()) else {
-            return DispatchAction::proceed();
+            return DispatchAction::Proceed;
         };
         let call = (name.to_owned(), Self::canonical(args));
         let repeated = ctx.scratchpad().update(|CallsMade(made): &mut CallsMade| {
@@ -156,7 +156,7 @@ impl RepeatedCalls {
                  above. Answer from it, or call a tool with different arguments."
             ))
         } else {
-            DispatchAction::proceed()
+            DispatchAction::Proceed
         }
     }
 }

@@ -8,6 +8,7 @@
 //! the response object, the recorded session, and how the turn recovers
 //! from an invalid tool call or an empty reply.
 
+use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -53,7 +54,7 @@ impl EmbeddingModel for NoEmbedding {
         &self,
         _texts: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Embedding>, ProviderError>> + Send {
-        std::future::ready(Err(ProviderError::Provider(String::from(
+        std::future::ready(Err(ProviderError::provider(io::Error::other(
             "no embedding model",
         ))))
     }
