@@ -16,79 +16,119 @@ use crate::error::{Error, Result};
 
 /// A Snowball stemmer the keyword index can reduce a document's words with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Language(Algorithm);
+pub enum Language {
+    Arabic,
+    Danish,
+    Dutch,
+    English,
+    Finnish,
+    French,
+    German,
+    Greek,
+    Hungarian,
+    Italian,
+    Norwegian,
+    Portuguese,
+    Romanian,
+    Russian,
+    Spanish,
+    Swedish,
+    Tamil,
+    Turkish,
+}
 
 impl Language {
-    pub const ENGLISH: Self = Self(Algorithm::English);
-
-    /// Every language `rust-stemmers` compiles in.
+    /// Every language the index can stem.
     pub const ALL: [Self; 18] = [
-        Self(Algorithm::Arabic),
-        Self(Algorithm::Danish),
-        Self(Algorithm::Dutch),
-        Self(Algorithm::English),
-        Self(Algorithm::Finnish),
-        Self(Algorithm::French),
-        Self(Algorithm::German),
-        Self(Algorithm::Greek),
-        Self(Algorithm::Hungarian),
-        Self(Algorithm::Italian),
-        Self(Algorithm::Norwegian),
-        Self(Algorithm::Portuguese),
-        Self(Algorithm::Romanian),
-        Self(Algorithm::Russian),
-        Self(Algorithm::Spanish),
-        Self(Algorithm::Swedish),
-        Self(Algorithm::Tamil),
-        Self(Algorithm::Turkish),
+        Self::Arabic,
+        Self::Danish,
+        Self::Dutch,
+        Self::English,
+        Self::Finnish,
+        Self::French,
+        Self::German,
+        Self::Greek,
+        Self::Hungarian,
+        Self::Italian,
+        Self::Norwegian,
+        Self::Portuguese,
+        Self::Romanian,
+        Self::Russian,
+        Self::Spanish,
+        Self::Swedish,
+        Self::Tamil,
+        Self::Turkish,
     ];
 
     /// The name configuration and listings use.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        match self.0 {
-            Algorithm::Arabic => "arabic",
-            Algorithm::Danish => "danish",
-            Algorithm::Dutch => "dutch",
-            Algorithm::English => "english",
-            Algorithm::Finnish => "finnish",
-            Algorithm::French => "french",
-            Algorithm::German => "german",
-            Algorithm::Greek => "greek",
-            Algorithm::Hungarian => "hungarian",
-            Algorithm::Italian => "italian",
-            Algorithm::Norwegian => "norwegian",
-            Algorithm::Portuguese => "portuguese",
-            Algorithm::Romanian => "romanian",
-            Algorithm::Russian => "russian",
-            Algorithm::Spanish => "spanish",
-            Algorithm::Swedish => "swedish",
-            Algorithm::Tamil => "tamil",
-            Algorithm::Turkish => "turkish",
+        match self {
+            Self::Arabic => "arabic",
+            Self::Danish => "danish",
+            Self::Dutch => "dutch",
+            Self::English => "english",
+            Self::Finnish => "finnish",
+            Self::French => "french",
+            Self::German => "german",
+            Self::Greek => "greek",
+            Self::Hungarian => "hungarian",
+            Self::Italian => "italian",
+            Self::Norwegian => "norwegian",
+            Self::Portuguese => "portuguese",
+            Self::Romanian => "romanian",
+            Self::Russian => "russian",
+            Self::Spanish => "spanish",
+            Self::Swedish => "swedish",
+            Self::Tamil => "tamil",
+            Self::Turkish => "turkish",
         }
     }
 
     /// The language the detector names the same way.
     const fn lang(self) -> Lang {
-        match self.0 {
-            Algorithm::Arabic => Lang::Ara,
-            Algorithm::Danish => Lang::Dan,
-            Algorithm::Dutch => Lang::Nld,
-            Algorithm::English => Lang::Eng,
-            Algorithm::Finnish => Lang::Fin,
-            Algorithm::French => Lang::Fra,
-            Algorithm::German => Lang::Deu,
-            Algorithm::Greek => Lang::Ell,
-            Algorithm::Hungarian => Lang::Hun,
-            Algorithm::Italian => Lang::Ita,
-            Algorithm::Norwegian => Lang::Nob,
-            Algorithm::Portuguese => Lang::Por,
-            Algorithm::Romanian => Lang::Ron,
-            Algorithm::Russian => Lang::Rus,
-            Algorithm::Spanish => Lang::Spa,
-            Algorithm::Swedish => Lang::Swe,
-            Algorithm::Tamil => Lang::Tam,
-            Algorithm::Turkish => Lang::Tur,
+        match self {
+            Self::Arabic => Lang::Ara,
+            Self::Danish => Lang::Dan,
+            Self::Dutch => Lang::Nld,
+            Self::English => Lang::Eng,
+            Self::Finnish => Lang::Fin,
+            Self::French => Lang::Fra,
+            Self::German => Lang::Deu,
+            Self::Greek => Lang::Ell,
+            Self::Hungarian => Lang::Hun,
+            Self::Italian => Lang::Ita,
+            Self::Norwegian => Lang::Nob,
+            Self::Portuguese => Lang::Por,
+            Self::Romanian => Lang::Ron,
+            Self::Russian => Lang::Rus,
+            Self::Spanish => Lang::Spa,
+            Self::Swedish => Lang::Swe,
+            Self::Tamil => Lang::Tam,
+            Self::Turkish => Lang::Tur,
+        }
+    }
+
+    const fn algorithm(self) -> Algorithm {
+        match self {
+            Self::Arabic => Algorithm::Arabic,
+            Self::Danish => Algorithm::Danish,
+            Self::Dutch => Algorithm::Dutch,
+            Self::English => Algorithm::English,
+            Self::Finnish => Algorithm::Finnish,
+            Self::French => Algorithm::French,
+            Self::German => Algorithm::German,
+            Self::Greek => Algorithm::Greek,
+            Self::Hungarian => Algorithm::Hungarian,
+            Self::Italian => Algorithm::Italian,
+            Self::Norwegian => Algorithm::Norwegian,
+            Self::Portuguese => Algorithm::Portuguese,
+            Self::Romanian => Algorithm::Romanian,
+            Self::Russian => Algorithm::Russian,
+            Self::Spanish => Algorithm::Spanish,
+            Self::Swedish => Algorithm::Swedish,
+            Self::Tamil => Algorithm::Tamil,
+            Self::Turkish => Algorithm::Turkish,
         }
     }
 
@@ -97,7 +137,7 @@ impl Language {
     }
 
     fn stem(self, word: &str) -> Cow<'_, str> {
-        Stemmer::create(self.0).stem(word)
+        Stemmer::create(self.algorithm()).stem(word)
     }
 }
 
@@ -142,7 +182,7 @@ impl Stemming {
     #[must_use]
     pub fn of_code(code: Option<&str>) -> Self {
         match code {
-            None => Self::Snowball(Language::ENGLISH),
+            None => Self::Snowball(Language::English),
             Some(code) => Lang::from_code(code)
                 .and_then(Language::of_lang)
                 .map_or(Self::Unstemmed, Self::Snowball),
@@ -182,7 +222,7 @@ pub struct Analyzer(Vec<Stemming>);
 impl Default for Analyzer {
     /// English, the stemming of every document before detection.
     fn default() -> Self {
-        Self(vec![Stemming::Snowball(Language::ENGLISH)])
+        Self(vec![Stemming::Snowball(Language::English)])
     }
 }
 

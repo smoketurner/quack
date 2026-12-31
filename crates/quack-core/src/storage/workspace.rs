@@ -86,6 +86,10 @@ const DOCUMENT_LANGUAGES: u32 = 13;
 /// 15 recorded the runs that label a table's text and the document source
 /// `classify`, and version 14 saved imports; neither needed a backfill.)
 const VALUE_RANGES: u32 = 17;
+/// `rust-stemmers` 2.0 (Snowball 3) reduces some words to other stems than
+/// 1.2 did, most of all in Dutch, so stored terms no longer match a query's:
+/// every chunk is reindexed.
+const SNOWBALL_3_STEMS: u32 = 18;
 
 /// The documents table, and the columns older files gain on open.
 const DOCUMENTS_DDL: &str = "
@@ -160,7 +164,7 @@ const SAVED_IMPORTS_DDL: &str = "CREATE TABLE IF NOT EXISTS _quack_imports (
 
 /// Schema version of the internal tables, recorded in `_quack_meta`: the
 /// newest step above.
-const WORKSPACE_SCHEMA_VERSION: u32 = VALUE_RANGES;
+const WORKSPACE_SCHEMA_VERSION: u32 = SNOWBALL_3_STEMS;
 
 /// The storage format a file this quack's `DuckDB` creates reports
 /// (`duckdb_databases().tags['storage_version']`). A workspace file in an
@@ -1947,11 +1951,15 @@ impl WorkspaceDb {
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(0);
         // Version 4 introduced the term index, version 6 stemmed it, version
-        // 7 added joined identifiers, and version 13 stems each document
-        // under its own language: every one of them rebuilds the index.
-        if recorded < DOCUMENT_LANGUAGES && self.chunk_count()? > 0 {
-            tracing::info!("detecting document languages and indexing chunks for keyword search");
-            self.detect_missing_languages()?;
+        // 7 added joined identifiers, version 13 stems each document under
+        // its own language, and version 18 has other stems: every one of
+        // them rebuilds the index.
+        if recorded < SNOWBALL_3_STEMS && self.chunk_count()? > 0 {
+            if recorded < DOCUMENT_LANGUAGES {
+                tracing::info!("detecting document languages");
+                self.detect_missing_languages()?;
+            }
+            tracing::info!("indexing chunks for keyword search");
             self.reindex_terms()?;
         }
         // Vectors made before profiles went to the model unprefixed, under

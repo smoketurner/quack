@@ -1172,8 +1172,9 @@ pgvector setup, which leaves keyword-exact questions (part numbers, policy IDs) 
   content or heading contains the phrase (case-insensitive, whitespace-normalized). A phrase
   matching nothing returns no keyword results, not the unfiltered ranking.
 - *Rebuild:* the term index is rebuilt on open when a workspace predates the stemmer, the
-  joined identifier form, or per-document languages (schema version 13, which first detects
-  each document's language from its first chunks).
+  joined identifier form, per-document languages (schema version 13, which first detects
+  each document's language from its first chunks), or the Snowball 3 stems (schema version
+  18).
 - *Fusion:* each ranking is over-fetched to twice `top_k` (more with a phrase), fused by
   reciprocal rank fusion (`k = 60`), and the top `k` chunks (default 8) returned.
 - *Reranking:* `analysis::rerank::Reranker` sits between fusion and the answer, off by
