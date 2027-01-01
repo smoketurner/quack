@@ -6,8 +6,8 @@
 use std::future;
 
 use rig::agent::{
-    AgentHook, DispatchAction, DispatchEvent, HookContext, InvalidToolCallAction,
-    InvalidToolCallContext, InvalidToolCallReason, ModelTurnAction, ModelTurnFinished,
+    AgentHook, DispatchAction, DispatchEvent, HookAction, HookContext, InvalidToolCallAction,
+    InvalidToolCallContext, InvalidToolCallReason, ModelTurnFinished, RetryRequest,
 };
 use rig::completion::FinishReason;
 use rig::message;
@@ -86,15 +86,15 @@ impl AgentHook for EmptyAnswer {
         &self,
         ctx: &HookContext,
         event: ModelTurnFinished<'_>,
-    ) -> impl Future<Output = ModelTurnAction> + Send {
+    ) -> impl Future<Output = HookAction<RetryRequest>> + Send {
         future::ready(Self::decide(ctx, &event))
     }
 }
 
 impl EmptyAnswer {
-    fn decide(ctx: &HookContext, event: &ModelTurnFinished<'_>) -> ModelTurnAction {
+    fn decide(ctx: &HookContext, event: &ModelTurnFinished<'_>) -> HookAction<RetryRequest> {
         if !Self::is_empty(event) {
-            return ModelTurnAction::continue_run();
+            return HookAction::Continue;
         }
         let retry = ctx
             .scratchpad()
@@ -107,9 +107,9 @@ impl EmptyAnswer {
             });
         if retry {
             tracing::warn!("the model returned an empty turn; asking again");
-            ModelTurnAction::retry_with_feedback(Self::FEEDBACK)
+            HookAction::Apply(RetryRequest::Feedback(Self::FEEDBACK.to_owned()))
         } else {
-            ModelTurnAction::continue_run()
+            HookAction::Continue
         }
     }
 }
@@ -135,7 +135,7 @@ impl RepeatedCalls {
 
     fn decide(ctx: &HookContext, event: &DispatchEvent<'_>) -> DispatchAction {
         let (Some(name), Some(args)) = (event.tool_name(), event.tool_args()) else {
-            return DispatchAction::proceed();
+            return DispatchAction::Proceed;
         };
         let call = (name.to_owned(), Self::canonical(args));
         let repeated = ctx.scratchpad().update(|CallsMade(made): &mut CallsMade| {
@@ -156,7 +156,7 @@ impl RepeatedCalls {
                  above. Answer from it, or call a tool with different arguments."
             ))
         } else {
-            DispatchAction::proceed()
+            DispatchAction::Proceed
         }
     }
 }

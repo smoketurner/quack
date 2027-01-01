@@ -92,7 +92,7 @@ impl EmbeddingModel for FailingEmbeddingModel {
         &self,
         _texts: Vec<String>,
     ) -> impl Future<Output = Result<Vec<Embedding>, ProviderError>> + Send {
-        std::future::ready(Err(ProviderError::Provider(String::from(
+        std::future::ready(Err(ProviderError::provider(std::io::Error::other(
             "connection refused",
         ))))
     }

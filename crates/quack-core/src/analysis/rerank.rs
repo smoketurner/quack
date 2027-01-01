@@ -29,8 +29,9 @@ impl Ranked {
 
 /// Orders retrieval candidates by relevance to a query.
 pub enum Reranker {
-    /// A dedicated rerank model scores each one.
-    Scored(ScoredReranker),
+    /// A dedicated rerank model scores each one. Boxed: rig's model is
+    /// far larger than the test order beside it.
+    Scored(Box<ScoredReranker>),
     /// A fixed order, named for the step summary.
     #[cfg(test)]
     Fixed {
@@ -42,8 +43,8 @@ pub enum Reranker {
 impl Reranker {
     /// A dedicated rerank model.
     #[must_use]
-    pub const fn scored(model: RerankModel) -> Self {
-        Self::Scored(ScoredReranker { model })
+    pub fn scored(model: RerankModel) -> Self {
+        Self::Scored(Box::new(ScoredReranker { model }))
     }
 
     /// The candidates in relevance order, best first. Candidates left

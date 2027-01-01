@@ -147,6 +147,7 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::io;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -182,7 +183,9 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let fails = self.fails;
             std::future::ready(if fails {
-                Err(ProviderError::Provider(String::from("model unavailable")))
+                Err(ProviderError::provider(io::Error::other(
+                    "model unavailable",
+                )))
             } else {
                 Ok(texts
                     .into_iter()
@@ -217,10 +220,7 @@ mod tests {
     }
 
     fn request() -> VectorSearchRequest<Filter<serde_json::Value>> {
-        VectorSearchRequest::builder()
-            .query("refund policy")
-            .samples(3)
-            .build()
+        VectorSearchRequest::new("refund policy", 3)
     }
 
     /// rig asks before every model call of a turn; the question is

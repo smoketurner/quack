@@ -19,6 +19,7 @@ use bytes::Bytes;
 use jiff::{Timestamp, ZonedDateTime};
 use rig::agent::OutputMode;
 use rig::embeddings::Embedding;
+use rig::error::ResponseFault;
 use rig::providers::{anthropic, ollama, openai};
 use rig::streaming::{Item, StreamEvent};
 use rig::{DynModel, ProviderError, operation};
@@ -252,19 +253,20 @@ impl EmbeddingModel for OllamaEmbedder {
         &self,
         texts: Vec<String>,
     ) -> std::result::Result<Vec<Embedding>, ProviderError> {
-        use rig::http_client::HttpClientExt;
+        use rig::http_client::{self, HttpClientExt, RequestBody};
 
         let body = serde_json::to_vec(&self.request_body(&texts))?;
         let request = self
             .endpoint
             .request(http::Method::POST, "api/embed")
-            .body(Bytes::from(body))?;
-        // A non-success status is the transport's error, body and all.
+            .body(RequestBody::Bytes(Bytes::from(body)))?;
+        // A non-success status becomes the transport's error, body and all.
         let response = self.endpoint.http.send(request).await?;
-        let bytes: Bytes = response.into_body().await?;
+        let response = http_client::reject_non_success(response).await?;
+        let bytes = response.into_body().read_all().await?;
         let parsed: OllamaEmbedResponse = serde_json::from_slice(&bytes)?;
         if parsed.embeddings.len() != texts.len() {
-            return Err(ProviderError::Response(format!(
+            return Err(ResponseFault::Mismatch.because(format!(
                 "ollama returned {} embeddings for {} inputs",
                 parsed.embeddings.len(),
                 texts.len()
@@ -316,7 +318,7 @@ impl OAuthEmbedding {
             .manager
             .access_token()
             .await
-            .map_err(|e| ProviderError::Provider(e.to_string()))?;
+            .map_err(ProviderError::provider)?;
         Ok(openai_client(
             self.base_url.as_ref().map(BaseUrl::as_str),
             token.expose_secret(),
@@ -562,7 +564,7 @@ impl ChatClient {
             Self::OpenAi(client) | Self::Responses(client) => client.list_models().await?,
             Self::Anthropic(client) => client.list_models().await?,
             Self::Bedrock(_) => {
-                return Err(ProviderError::Provider(String::from(
+                return Err(ProviderError::request(String::from(
                     "Bedrock's Converse API lists no models",
                 )));
             }
@@ -1012,11 +1014,14 @@ impl OllamaEndpoint {
         path: &str,
         body: Vec<u8>,
     ) -> std::result::Result<T, OllamaCallError> {
-        use rig::http_client::HttpClientExt;
+        use rig::http_client::{self, HttpClientExt, RequestBody};
 
-        let request = self.request(method, path).body(Bytes::from(body))?;
+        let request = self
+            .request(method, path)
+            .body(RequestBody::Bytes(Bytes::from(body)))?;
         let response = self.http.send(request).await?;
-        let bytes: Bytes = response.into_body().await?;
+        let response = http_client::reject_non_success(response).await?;
+        let bytes = response.into_body().read_all().await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 
