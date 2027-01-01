@@ -21,7 +21,7 @@ members  = ["crates/*"]
 [workspace.package]
 version      = "2026.12.1"
 edition      = "2024"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 license      = "Apache-2.0 OR MIT"
 repository   = "https://github.com/smoketurner/quack"
 publish      = false
@@ -43,21 +43,21 @@ apple-native-keyring-store = { version = "=1.0.3", default-features = false }
 arboard              = { version = "=3.7.0", default-features = false }
 argon2               = { version = "=0.6.0", default-features = false }
 askama               = { version = "=0.16.1", default-features = false }
-aws-config           = { version = "=1.15.0", default-features = false } # Bedrock credentials: the SDK's default chain
+aws-config           = { version = "=1.15.1", default-features = false } # Bedrock credentials: the SDK's default chain
 aws-credential-types = { version = "=1.4.0", default-features = false }
 aws-lc-rs            = { version = "=1.20.0", default-features = false }
-aws-sdk-bedrockruntime = { version = "=1.161.0", default-features = false } # rig-bedrock's client, built here for the endpoint override
-aws-sigv4            = { version = "=1.7.1", default-features = false } # signs Bedrock's OpenAI-compatible requests
-aws-smithy-http-client = { version = "=1.6.1", default-features = false } # the SDK's HTTPS client, wrapped by the request limit
-aws-smithy-runtime-api = { version = "=1.23.0", default-features = false }
-aws-smithy-types     = { version = "=1.10.0", default-features = false }
+aws-sdk-bedrockruntime = { version = "=1.163.0", default-features = false } # rig-bedrock's client, built here for the endpoint override
+aws-sigv4            = { version = "=1.8.0", default-features = false } # signs Bedrock's OpenAI-compatible requests
+aws-smithy-http-client = { version = "=1.6.2", default-features = false } # the SDK's HTTPS client, wrapped by the request limit
+aws-smithy-runtime-api = { version = "=1.23.1", default-features = false }
+aws-smithy-types     = { version = "=1.10.1", default-features = false }
 aws-types            = { version = "=1.8.0", default-features = false } # Bedrock endpoint-URL override resolution (AWS_ENDPOINT_URL)
 axum                 = { version = "=0.8.9", default-features = false }
 criterion            = { version = "=0.8.2", default-features = false }
-axum-extra           = { version = "=0.12.6", default-features = false }
+axum-extra           = { version = "=0.12.7", default-features = false }
 base64               = { version = "=0.23.1", default-features = false }
 bytes                = { version = "=1.12.2", default-features = false }
-calamine             = { version = "=0.40.0", default-features = false }
+calamine             = { version = "=0.41.0", default-features = false }
 csv                  = { version = "=1.4.0", default-features = false }
 clap                 = { version = "=4.6.10", default-features = false }
 cookie               = { version = "=0.18.4", default-features = false }
@@ -65,45 +65,45 @@ crossterm            = { version = "=0.29.0", default-features = false }
 dirs                 = { version = "=7.0.0", default-features = false }
 duckdb               = { version = "=1.20001.0", default-features = false }
 ego-tree             = { version = "=0.11.1", default-features = false } # scraper's DOM tree
-file-format          = { version = "=0.29.0", default-features = false } # a file's type from its bytes
+file-format          = { version = "=0.30.0", default-features = false } # a file's type from its bytes
 futures              = { version = "=0.3.34", default-features = false }
 http                 = { version = "=1.6.0", default-features = false }
-hyper-util           = { version = "=0.1.22", default-features = false } # the proxy matcher reqwest and the AWS client both run
+hyper-util           = { version = "=0.1.23", default-features = false } # the proxy matcher reqwest and the AWS client both run
 http-body            = { version = "=1.1.0", default-features = false } # a Bedrock response body that holds its request permit
 inquire              = { version = "=0.9.5", default-features = false }
 forwarded-header-value = { version = "=0.2.0", default-features = false } # X-Forwarded-For entries, from [server].trusted_proxies only
 ipnet                = { version = "=2.12.3", default-features = false } # [server].trusted_proxies ranges
 jiff                 = { version = "=1.1.1", default-features = false } # date/time — preferred over chrono/time
 jsonwebtoken         = { version = "=12.0.0", default-features = false } # JWT verification of identity-provider access tokens; aws_lc_rs backend only
-keyring-core         = { version = "=1.1.0", default-features = false }
+keyring-core         = { version = "=1.1.1", default-features = false }
 linux-keyutils-keyring-store = { version = "=1.0.0", default-features = false }
-mail-parser          = { version = "=1.0.6", default-features = false } # .eml and .mbox ingestion
+mail-parser          = { version = "=1.1.2", default-features = false } # .eml and .mbox ingestion
 metrics              = { version = "=0.25.1", default-features = false } # the metrics facade quack_core::telemetry records through
 metrics-exporter-prometheus = { version = "=0.19.0", default-features = false } # renders them for GET /metrics; no listener of its own
-mimalloc             = { version = "=0.1.52", default-features = false }
+mimalloc             = { version = "=3.7.3", default-features = false }
 mime_guess           = { version = "=2.0.5", default-features = false }
-oauth2               = { version = "=5.0.0", default-features = false }
+oauth2               = { version = "=5.1.0", default-features = false }
 office_oxide         = { version = "=0.1.17", default-features = false } # pdf_oxide's, pinned for one zip and quick-xml; not used directly
-pdf_oxide            = { version = "=0.3.78", default-features = false }
+pdf_oxide            = { version = "=0.3.82", default-features = false }
 proptest             = { version = "=1.12.0", default-features = false }
 pulldown-cmark       = { version = "=0.13.6", default-features = false }
 quick-xml            = { version = "=0.42.0", default-features = false } # calamine's version, to keep one copy
 ratatui              = { version = "=0.30.2", default-features = false }
 ratatui-textarea     = { version = "=0.9.5", default-features = false }
 rclip-rtf            = { version = "=0.1.0", default-features = false }
-reqwest              = { version = "=0.13.5", default-features = false }
-rig                  = { version = "=0.48.0-rc.5", default-features = false }
-rmcp                 = { version = "=3.16.0", default-features = false } # MCP server (stdio and streamable HTTP)
+reqwest              = { version = "=0.13.6", default-features = false }
+rig                  = { version = "=0.48.0", default-features = false }
+rmcp                 = { version = "=3.17.1", default-features = false } # MCP server (stdio and streamable HTTP)
 rust-embed           = { version = "=8.14.0", default-features = false }
-rust-stemmers        = { version = "=1.2.0", default-features = false } # Snowball stemmers for the keyword index
-rustix               = { version = "=1.1.6", default-features = false } # safe getuid for the forwarding socket's ownership checks
+rust-stemmers        = { version = "=2.0.0", default-features = false } # Snowball stemmers for the keyword index
+rustix               = { version = "=1.1.7", default-features = false } # safe getuid for the forwarding socket's ownership checks
 rustls               = { version = "=0.23.49", default-features = false }
 schemars             = { version = "=1.2.3", default-features = false }
 scraper              = { version = "=0.29.0", default-features = false }
 sea-query            = { version = "=1.0.2", default-features = false }
 secrecy              = { version = "=0.10.3", default-features = false }
 serde                = { version = "=1.0.230", default-features = false }
-serde_json           = { version = "=1.0.157", default-features = false }
+serde_json           = { version = "=1.0.158", default-features = false }
 shlex                = { version = "=2.0.1", default-features = false } # terminal slash-command arguments; already built for cc
 winsplit             = { version = "=0.1.0", default-features = false } # dropped file paths in the Windows terminal (CommandLineToArgvW rules)
 sqlparser            = { version = "=0.64.0", default-features = false } # tokenizes typed SQL for completion
@@ -112,9 +112,9 @@ strsim               = { version = "=0.11.1", default-features = false } # close
 subtp                = { version = "=0.2.0", default-features = false } # .srt and .vtt ingestion
 tar                  = { version = "=0.4.47", default-features = false } # OKF bundles over the API
 tempfile             = { version = "=3.27.0", default-features = false }
-thiserror            = { version = "=2.0.21", default-features = false }
+thiserror            = { version = "=2.0.27", default-features = false }
 tiktoken             = { version = "=5.9.2", default-features = false }
-tokio                = { version = "=1.54.2", default-features = false }
+tokio                = { version = "=1.55.1", default-features = false }
 tokio-util           = { version = "=0.7.20", default-features = false }
 toml                 = { version = "=1.2.3", default-features = false }
 toml_edit            = { version = "=0.25.22", default-features = false }
@@ -126,11 +126,11 @@ tracing-subscriber   = { version = "=0.3.24", default-features = false }
 unicode-properties   = { version = "=0.1.5", default-features = false }
 url                  = { version = "=2.5.9", default-features = false }
 utoipa               = { version = "=6.0.0", default-features = false } # the REST API's OpenAPI document
-uuid                 = { version = "=1.29.3", default-features = false } # IDs — enable "v7"; use Uuid::now_v7()
+uuid                 = { version = "=1.30.0", default-features = false } # IDs — enable "v7"; use Uuid::now_v7()
 whatlang             = { version = "=0.18.0", default-features = false } # per-document language detection for the keyword index
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
-serde-saphyr         = { version = "=3.1.0", default-features = false } # YAML records loaded as tables; its default budget bounds alias expansion
-zip                  = { version = "=9.10.0", default-features = false } # calamine's version, to keep one copy
+serde-saphyr         = { version = "=3.2.0", default-features = false } # YAML records loaded as tables; its default budget bounds alias expansion
+zip                  = { version = "=9.10.1", default-features = false } # calamine's version, to keep one copy
 
 # ---------------------------------------------------------------------------
 # Lints — applied to every member crate via `[lints] workspace = true`.

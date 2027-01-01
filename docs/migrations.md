@@ -90,6 +90,9 @@ open:
   before the agent's queries run (design doc 7.7).
 - **17**: Profiles every user table again, so each number and date column records its
   smallest and largest value (`ColumnProfile::range`), which the prompt's column line shows.
+- **18**: Reindexes every chunk, because `rust-stemmers` 2.0 (Snowball 3) reduces some words
+  to other stems than 1.2 did, most of all in Dutch. Without it a query would miss terms
+  stored under the old stems.
 
 A column that needs no backfill needs no bump: `ADD COLUMN IF NOT EXISTS` on open adds it,
 and rows written earlier read as `NULL`. `_quack_documents.page_count`, `pages_unreadable`,

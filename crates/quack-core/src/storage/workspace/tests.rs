@@ -2749,7 +2749,7 @@ fn a_document_s_chunks_are_indexed_under_the_language_resolved_once() {
 fn the_languages_setting_fixes_what_a_document_is_detected_as() {
     let db = WorkspaceDb::open_in_memory(Dimension::new(4))
         .unwrap_or_else(|e| fail(&e.to_string()))
-        .with_languages(LanguageSetting::Only(vec![Language::ENGLISH]));
+        .with_languages(LanguageSetting::Only(vec![Language::English]));
     language_document(&db, "de", GERMAN_TEXT);
     let document = db
         .document(&DocumentId::from("de"))
@@ -2789,6 +2789,32 @@ fn the_upgrade_detects_languages_and_reindexes_the_terms() {
         .search_keyword_chunks("Versicherungsvertrag", 5, &ChunkScope::all())
         .unwrap_or_else(|e| fail(&e.to_string()));
     assert_eq!(hits.len(), 1);
+}
+
+/// A workspace indexed with the stems of `rust-stemmers` 1.2 is reindexed
+/// on open, keeping the languages its documents already record.
+#[test]
+fn the_upgrade_to_snowball_3_reindexes_the_terms() {
+    let db =
+        WorkspaceDb::open_in_memory(Dimension::new(4)).unwrap_or_else(|e| fail(&e.to_string()));
+    language_document(&db, "de", GERMAN_TEXT);
+    db.execute_statement("UPDATE _quack_terms SET term = 'old' || term")
+        .unwrap_or_else(|e| fail(&e.to_string()));
+    let search = || {
+        db.search_keyword_chunks("Versicherungsvertrag", 5, &ChunkScope::all())
+            .unwrap_or_else(|e| fail(&e.to_string()))
+            .len()
+    };
+    assert_eq!(search(), 0);
+    db.set_meta(MetaKey::SchemaVersion, &VALUE_RANGES.to_string())
+        .unwrap_or_else(|e| fail(&e.to_string()));
+    db.upgrade_data(db.embedding_dimension())
+        .unwrap_or_else(|e| fail(&e.to_string()));
+    assert_eq!(search(), 1);
+    let document = db
+        .document(&DocumentId::from("de"))
+        .unwrap_or_else(|e| fail(&e.to_string()));
+    assert_eq!(document.and_then(|d| d.language).as_deref(), Some("deu"));
 }
 
 fn vector_chunk(db: &WorkspaceDb, id: &str, index: u32, content: &str, vector: [f32; 4]) {
