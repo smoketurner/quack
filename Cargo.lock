@@ -1207,7 +1207,7 @@ dependencies = [
  "encoding_rs",
  "fast-float2",
  "log",
- "quick-xml",
+ "quick-xml 0.42.0",
  "serde",
  "zip",
 ]
@@ -3836,7 +3836,7 @@ dependencies = [
  "flate2",
  "log",
  "memchr",
- "quick-xml",
+ "quick-xml 0.42.0",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -3996,7 +3996,7 @@ dependencies = [
  "memchr",
  "nom 8.0.0",
  "phf",
- "quick-xml",
+ "quick-xml 0.42.0",
  "regex",
  "serde",
  "serde_json",
@@ -4374,7 +4374,7 @@ dependencies = [
  "pdf_oxide",
  "pulldown-cmark",
  "quack-testkit",
- "quick-xml",
+ "quick-xml 0.43.0",
  "rclip-rtf",
  "reqwest",
  "rig",
@@ -4545,6 +4545,15 @@ dependencies = [
  "encoding_rs",
  "memchr",
  "serde",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
