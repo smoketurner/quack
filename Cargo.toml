@@ -87,7 +87,7 @@ office_oxide         = { version = "=0.1.17", default-features = false } # pdf_o
 pdf_oxide            = { version = "=0.3.82", default-features = false }
 proptest             = { version = "=1.12.0", default-features = false }
 pulldown-cmark       = { version = "=0.13.6", default-features = false }
-quick-xml            = { version = "=0.42.0", default-features = false } # calamine's version, to keep one copy
+quick-xml            = { version = "=0.43.0", default-features = false } # calamine's version, to keep one copy
 ratatui              = { version = "=0.30.2", default-features = false }
 ratatui-textarea     = { version = "=0.9.5", default-features = false }
 rclip-rtf            = { version = "=0.1.0", default-features = false }
